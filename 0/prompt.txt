@@ -1,0 +1,53 @@
+proceedwith the implementation plan
+
+---
+
+formatting and option to delete the model after download
+
+---
+
+formatting and option to delete the model after download
+
+---
+
+list qwen3 also , also small and powerful models
+
+---
+
+why it has slow response
+
+---
+
+check the connected device log
+
+---
+
+continue
+
+---
+
+when downloading another model and switch app get crashed.
+
+---
+
+new chat provlem
+
+---
+
+showing model thinking as a response
+
+---
+
+by default it will be collapsed
+
+---
+
+/home/cipher/Downloads/locIAn.png  use this logo everywhere
+
+---
+
+in chatscreen too
+
+---
+
+for lamma showing awkward response
