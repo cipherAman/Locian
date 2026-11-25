@@ -1,0 +1,34 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01M8A1DG8EHZN0YFMAAP8D66RZ",
+  "session_id": "5d3d9560-6144-4f18-9688-8e61eae92199",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-25T19:02:46.362858452Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "feature/feature-chat/src/main/kotlin/io/locian/feature/chat/ChatScreen.kt",
+    "feature/feature-chat/src/main/kotlin/io/locian/feature/chat/ChatViewModel.kt"
+  ],
+  "agent": "Antigravity",
+  "model": "",
+  "turn_id": "cf3cb46d89fd",
+  "redaction": {
+    "replacements": 170,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 7,
+      "credentialed_uri": 0,
+      "entropy": 163,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 31
+  }
+}
