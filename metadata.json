@@ -1,0 +1,36 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01M8EMX92Q0T27QY5WDPM265FX",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "core/core-common/src/main/kotlin/io/locian/core/common/MessageContentParser.kt",
+    "core/core-model/src/main/kotlin/io/locian/core/model/InferenceConfig.kt",
+    "data/data-datastore/src/main/kotlin/io/locian/data/datastore/AppPreferences.kt",
+    "inference/src/main/cpp/LLMInference.cpp",
+    "inference/src/main/cpp/LLMInference.h"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "redaction": {
+    "replacements": 192,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 7,
+      "credentialed_uri": 0,
+      "entropy": 185,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
