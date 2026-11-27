@@ -1,0 +1,35 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01M8F8TRRCXJRDT9WQHBMF0YGJ",
+  "session_id": "7fbb36ec-6ba6-47a5-a276-945e6cac4619",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-27T19:48:33.758912362Z",
+  "branch": "main",
+  "checkpoints_count": 7,
+  "save_step_count": 2,
+  "files_touched": [
+    ".github/workflows/release.yml"
+  ],
+  "agent": "Antigravity",
+  "model": "claude-sonnet-4-6",
+  "turn_id": "6551eeb3c2d7",
+  "checkpoint_transcript_start": 619,
+  "transcript_lines_at_start": 619,
+  "redaction": {
+    "replacements": 16,
+    "layers": {
+      "betterleaks": 8,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 8,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 43
+  }
+}
