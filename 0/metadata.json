@@ -1,0 +1,36 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01M8ES2S07B22KPY3853RDWCES",
+  "session_id": "5d3d9560-6144-4f18-9688-8e61eae92199",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-27T15:13:18.436416162Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "save_step_count": 2,
+  "files_touched": [
+    "docs/assets/screenshot-empty.png",
+    "docs/css/style.css",
+    "docs/index.html",
+    "docs/js/main.js"
+  ],
+  "agent": "Antigravity",
+  "model": "",
+  "turn_id": "02639646b380",
+  "redaction": {
+    "replacements": 192,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 7,
+      "credentialed_uri": 0,
+      "entropy": 185,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 35
+  }
+}
