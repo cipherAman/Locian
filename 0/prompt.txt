@@ -1,0 +1,31 @@
+Enter keystore password:  
+Keystore type: PKCS12
+Keystore provider: SUN
+
+---
+
+keytool -list -keystore ~/locian-release.keystore
+# It will ask for the keystore password — if it lists 'locian', the password is correct
+
+Enter keystore password:  
+Keystore type: PKCS12
+Keystore provider: SUN
+
+Your keystore contains 1 entry
+
+locian, Nov 28, 2026, PrivateKeyEntry, 
+Certificate fingerprint (SHA-256): FB:FA:80:99:C0:64:7F:96:F7:22:B6:EE:31:E8:00:D6:81:FB:A5:FA:FD:D8:DE:1C:FF:A3:63:B1:08:92:58:77
+
+  /mnt/d/Locian  main ⇡1 ❯                            ✔ took  13.2s  system  01:47 AM
+
+---
+
+continue
+
+---
+
+continue
+
+---
+
+continue
