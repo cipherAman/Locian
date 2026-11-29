@@ -110,7 +110,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Set up Android SDK + NDK r27.0.12077973
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: 'ndk;27.0.12077973 cmake;3.22.1'
           accept-android-sdk-licenses: true
