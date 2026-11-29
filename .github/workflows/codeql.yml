@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: false   # Kotlin analysis doesn't need C++ submodules
           fetch-depth: 0
@@ -89,7 +89,7 @@ jobs:
 
     steps:
       - name: Checkout with submodules (required for C++ analysis)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: true
           fetch-depth: 0
