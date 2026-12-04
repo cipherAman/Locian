@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01M91BFWPGJZQT2RAZ2D2JYVA3",
+  "strategy": "manual-commit",
+  "branch": "develop",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "CHANGELOG.md",
+    "README.md",
+    "app/build.gradle.kts",
+    "core/core-common/src/main/kotlin/io/locian/core/common/MessageContentParser.kt",
+    "core/core-common/src/test/kotlin/io/locian/core/common/MessageContentParserTest.kt",
+    "core/core-model/src/main/kotlin/io/locian/core/model/InferenceConfig.kt",
+    "data/data-datastore/src/main/kotlin/io/locian/data/datastore/AppPreferences.kt",
+    "data/data-repository/src/main/kotlin/io/locian/data/repository/context/ContextAnalyzer.kt",
+    "data/data-repository/src/main/kotlin/io/locian/data/repository/context/ContextRetriever.kt",
+    "data/data-repository/src/test/kotlin/io/locian/data/repository/context/ContextIntelligenceTest.kt",
+    "docs/guide.html",
+    "docs/index.html",
+    "feature/feature-chat/src/main/kotlin/io/locian/feature/chat/ChatViewModel.kt",
+    "inference/src/main/cpp/LLMInference.cpp",
+    "inference/src/main/cpp/LLMInference.h"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 612536,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 42173375,
+    "output_tokens": 124432,
+    "api_call_count": 126
+  },
+  "redaction": {
+    "replacements": 22,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 7,
+      "credentialed_uri": 0,
+      "entropy": 15,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
