@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01M913S6BKPF6DDAYVQ3JVP5YY",
+  "session_id": "7fbb36ec-6ba6-47a5-a276-945e6cac4619",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-04T18:06:38.094204706Z",
+  "branch": "develop",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    ".github/workflows/ci.yml"
+  ],
+  "agent": "Antigravity",
+  "model": "claude-sonnet-4-6",
+  "turn_id": "6791e7a3812c",
+  "checkpoint_transcript_start": 140,
+  "transcript_lines_at_start": 140,
+  "token_usage": {
+    "input_tokens": 48422,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 3225829,
+    "output_tokens": 8534,
+    "api_call_count": 17
+  },
+  "session_token_usage": {
+    "input_tokens": 557122,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 10913424,
+    "output_tokens": 37124,
+    "api_call_count": 75
+  },
+  "redaction": {
+    "replacements": 6,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 6,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 87
+  }
+}
