@@ -1,0 +1,73 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01M918Z063ZX4SW1ME1VVNSEE4",
+  "session_id": "8a8f17c8-3d51-4d16-b2f4-3d331051e276",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-04T19:37:12.500631234Z",
+  "branch": "develop",
+  "checkpoints_count": 7,
+  "save_step_count": 7,
+  "files_touched": [
+    "app/build.gradle.kts",
+    "app/src/main/AndroidManifest.xml",
+    "core/core-common/build.gradle.kts",
+    "core/core-common/src/main/kotlin/io/locian/core/common/MessageContentParser.kt",
+    "core/core-model/src/main/kotlin/io/locian/core/model/Conversation.kt",
+    "core/core-model/src/main/kotlin/io/locian/core/model/InferenceConfig.kt",
+    "data/data-database/src/main/kotlin/io/locian/data/database/LocianDatabase.kt",
+    "data/data-database/src/main/kotlin/io/locian/data/database/dao/ChatDaos.kt",
+    "data/data-database/src/main/kotlin/io/locian/data/database/entities/ChatEntities.kt",
+    "data/data-datastore/src/main/kotlin/io/locian/data/datastore/AppPreferences.kt",
+    "data/data-repository/build.gradle.kts",
+    "data/data-repository/src/main/kotlin/io/locian/data/repository/ChatRepositoryImpl.kt",
+    "data/data-repository/src/main/kotlin/io/locian/data/repository/InferenceRepositoryImpl.kt",
+    "data/data-repository/src/main/kotlin/io/locian/data/repository/di/RepositoryModule.kt",
+    "domain/domain-inference/src/main/kotlin/io/locian/domain/inference/repository/RepositoryInterfaces.kt",
+    "domain/domain-inference/src/main/kotlin/io/locian/domain/inference/usecases/UseCases.kt",
+    "feature/feature-chat/src/main/kotlin/io/locian/feature/chat/ChatScreen.kt",
+    "feature/feature-chat/src/main/kotlin/io/locian/feature/chat/ChatViewModel.kt",
+    "feature/feature-conversations/src/main/kotlin/io/locian/feature/conversations/ConversationsDrawer.kt",
+    "feature/feature-conversations/src/main/kotlin/io/locian/feature/conversations/ConversationsViewModel.kt",
+    "feature/feature-settings/src/main/kotlin/io/locian/feature/settings/SettingsScreen.kt",
+    "inference/build.gradle.kts",
+    "inference/src/main/cpp/CMakeLists.txt",
+    "inference/src/main/cpp/LLMInference.cpp",
+    "inference/src/main/cpp/LLMInference.h",
+    "inference/src/main/cpp/inference_jni.cpp",
+    "inference/src/main/kotlin/io/locian/inference/InferenceEngine.kt"
+  ],
+  "agent": "Antigravity",
+  "model": "gemini-4-hydrogen-xhigh",
+  "turn_id": "7f97f70828b3",
+  "token_usage": {
+    "input_tokens": 716539,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 59052174,
+    "output_tokens": 210259,
+    "api_call_count": 183
+  },
+  "session_token_usage": {
+    "input_tokens": 716539,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 59052174,
+    "output_tokens": 210259,
+    "api_call_count": 183
+  },
+  "redaction": {
+    "replacements": 15,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 13,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 7
+  }
+}

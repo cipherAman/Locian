@@ -1,0 +1,59 @@
+improve the database that it understand the context and respond fast and long/short
+
+---
+
+takes very long time to respond even for smaller model
+
+---
+
+even for small messages like hi , hello takes too much time
+
+---
+
+Scenario:
+
+    ask a short question
+    model provides long answer
+    ask another short question
+
+Why is time to first token for 3) so long? Shouldn't the cache already hold the processed tokens from the model reply and only the new request needs to be processed?
+
+If I chat in llama.cpp webui this is usually the case and the new model reply comes immediately if only few new tokens need to be processed.
+
+Any ideas?
+
+
+
+
+
+
+It seems [@jegly](https://github.com/jegly) has fixed this in his fork. See [jegly/OfflineLLM@d54e0bb#diff-36c99b7856d2d5bc7a650f1ff7e84f9203545163141cc10092ac00d1f59f4c99](https://github.com/jegly/OfflineLLM/commit/d54e0bb1f0d1fa1dc7e8bac6b7dbc6b8b7fe1110#diff-36c99b7856d2d5bc7a650f1ff7e84f9203545163141cc10092ac00d1f59f4c99)
+"Incremental prompt processing: each turn feeds only the new message into
+the KV cache instead of re-templating/re-decoding the whole conversation
+(removes quadratic multi-turn slowdown and KV duplication)"
+
+---
+
+https://github.com/jegly/OfflineLLM/commit/d54e0bb1f0d1fa1dc7e8bac6b7dbc6b8b7fe1110#diff-36c99b7856d2d5bc7a650f1ff7e84f9203545163141cc10092ac00d1f59f4c99
+
+is this useful releated to it
+
+---
+
+can't we make superfast as the hosted in cloud like
+
+---
+
+what will these change effect and impact
+
+---
+
+proceed and phone is connected
+
+---
+
+while responding if i go to bottom of reponding message it auto go to start of message
+
+---
+
+commit
