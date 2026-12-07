@@ -5,25 +5,74 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Locian — 100% On-Device Offline AI for Android</title>
   <meta name="description" content="Locian is a privacy-first, 100% offline local LLM Android application built with Jetpack Compose, Clean Architecture, and llama.cpp via high-performance Android NDK C++ bindings.">
-  <meta name="keywords" content="Locian, On-Device AI, Local LLM, Android, llama.cpp, GGUF, Jetpack Compose, Kotlin, Offline AI">
+  <meta name="keywords" content="Locian, On-Device AI, Local LLM, Android, llama.cpp, GGUF, Jetpack Compose, Kotlin, Offline AI, Private AI Android">
+  <meta name="author" content="Aman Kumar">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="theme-color" content="#080b12">
   <meta name="google-site-verification" content="H9bYbJvpVpasIVM6t5NJ9Vx4E_gwXj8w0P_Y_x2mzTM" />
+  <link rel="canonical" href="https://cipheraman.github.io/Locian/">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="sitemap.xml">
 
   <!-- Open Graph / Facebook -->
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Locian">
+  <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://cipheraman.github.io/Locian/">
   <meta property="og:title" content="Locian — 100% On-Device Offline AI for Android">
   <meta property="og:description" content="Run quantized GGUF models directly on Android with native llama.cpp acceleration. Zero internet, zero data collection.">
   <meta property="og:image" content="https://cipheraman.github.io/Locian/assets/full-logo-dark.png">
+  <meta property="og:image:alt" content="Locian — 100% On-Device Offline AI for Android">
 
   <!-- Twitter -->
-  <meta property="twitter:card" content="summary_large_image">
-  <meta property="twitter:url" content="https://cipheraman.github.io/Locian/">
-  <meta property="twitter:title" content="Locian — 100% On-Device Offline AI for Android">
-  <meta property="twitter:description" content="Run quantized GGUF models directly on Android with native llama.cpp acceleration. Zero internet, zero data collection.">
-  <meta property="twitter:image" content="https://cipheraman.github.io/Locian/assets/full-logo-dark.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://cipheraman.github.io/Locian/">
+  <meta name="twitter:title" content="Locian — 100% On-Device Offline AI for Android">
+  <meta name="twitter:description" content="Run quantized GGUF models directly on Android with native llama.cpp acceleration. Zero internet, zero data collection.">
+  <meta name="twitter:image" content="https://cipheraman.github.io/Locian/assets/full-logo-dark.png">
+  <meta name="twitter:image:alt" content="Locian — 100% On-Device Offline AI for Android">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="apple-touch-icon" href="assets/logo.png">
+
+  <!-- Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "Locian",
+        "url": "https://cipheraman.github.io/Locian/",
+        "description": "100% on-device offline AI Android application powered by llama.cpp and Jetpack Compose."
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "Locian",
+        "operatingSystem": "Android 8.0+",
+        "applicationCategory": "UtilitiesApplication",
+        "softwareVersion": "1.1.0",
+        "url": "https://cipheraman.github.io/Locian/",
+        "downloadUrl": "https://github.com/cipherAman/Locian/releases/latest",
+        "codeRepository": "https://github.com/cipherAman/Locian",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "description": "Privacy-first, 100% offline local LLM Android app executing quantized GGUF models directly on device with llama.cpp C++ bindings.",
+        "image": "https://cipheraman.github.io/Locian/assets/full-logo-dark.png",
+        "screenshot": "https://cipheraman.github.io/Locian/assets/screenshot-chat.png",
+        "author": {
+          "@type": "Person",
+          "name": "Aman Kumar",
+          "url": "https://github.com/cipherAman"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    ]
+  }
+  </script>
 
   <!-- Google Fonts Preconnect -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -46,7 +95,7 @@
         <img src="assets/full-logo-light.png" alt="Locian" class="nav-logo-text logo-light" style="display:none;">
       </a>
 
-      <nav>
+      <nav aria-label="Main navigation">
         <ul class="nav-menu">
           <li><a href="guide.html" class="nav-link" style="color: var(--accent-red); font-weight: 600;">Documentation</a></li>
           <li><a href="#features" class="nav-link">Features</a></li>
@@ -863,6 +912,9 @@ cd Locian
               <li><a href="guide.html#sideloading" class="footer-link">Sideloading GGUF Models</a></li>
               <li><a href="guide.html#inference-tuning" class="footer-link">Inference Tuning Reference</a></li>
               <li><a href="guide.html#troubleshooting" class="footer-link">Troubleshooting & FAQ</a></li>
+              <li><a href="privacy.html" class="footer-link">Privacy Policy</a></li>
+              <li><a href="terms.html" class="footer-link">Terms of Use</a></li>
+              <li><a href="sitemap.xml" class="footer-link">Sitemap</a></li>
               <li><a href="https://github.com/cipherAman/Locian" target="_blank" rel="noopener noreferrer" class="footer-link">GitHub Repository</a></li>
             </ul>
           </div>

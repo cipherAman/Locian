@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Locian</title>
+  <meta name="description" content="Privacy Policy for Locian — 100% on-device offline AI for Android. Zero telemetry, zero analytics, local conversation storage, and optional user-initiated GGUF model downloads.">
+  <meta name="keywords" content="Locian privacy policy, offline AI privacy, local LLM Android privacy, zero telemetry AI, on-device AI">
+  <meta name="author" content="Aman Kumar">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="theme-color" content="#080b12">
+  <link rel="canonical" href="https://cipheraman.github.io/Locian/privacy.html">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="sitemap.xml">
+
+  <!-- Open Graph / Facebook -->
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Locian">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://cipheraman.github.io/Locian/privacy.html">
+  <meta property="og:title" content="Privacy Policy — Locian">
+  <meta property="og:description" content="Locian executes LLM inference 100% locally on Android with zero telemetry, zero user accounts, and local storage only.">
+  <meta property="og:image" content="https://cipheraman.github.io/Locian/assets/full-logo-dark.png">
+  <meta property="og:image:alt" content="Locian Privacy Policy">
+
+  <!-- Twitter -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://cipheraman.github.io/Locian/privacy.html">
+  <meta name="twitter:title" content="Privacy Policy — Locian">
+  <meta name="twitter:description" content="Locian executes LLM inference 100% locally on Android with zero telemetry, zero user accounts, and local storage only.">
+  <meta name="twitter:image" content="https://cipheraman.github.io/Locian/assets/full-logo-dark.png">
+  <meta name="twitter:image:alt" content="Locian Privacy Policy">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="apple-touch-icon" href="assets/logo.png">
+
+  <!-- Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "name": "Privacy Policy — Locian",
+        "url": "https://cipheraman.github.io/Locian/privacy.html",
+        "description": "Privacy Policy detailing Locian's 100% on-device offline AI architecture, local storage, Android permissions, and user-initiated model downloads.",
+        "isPartOf": {
+          "@type": "WebSite",
+          "name": "Locian",
+          "url": "https://cipheraman.github.io/Locian/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://cipheraman.github.io/Locian/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Privacy Policy",
+            "item": "https://cipheraman.github.io/Locian/privacy.html"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Ambient Glow -->
+  <div class="ambient-glow"></div>
+
+  <!-- Navigation Bar -->
+  <header class="navbar">
+    <div class="container">
+      <a href="index.html" class="nav-brand">
+        <img src="assets/logo.png" alt="Locian Logo" class="nav-logo-icon">
+        <img src="assets/full-logo-dark.png" alt="Locian" class="nav-logo-text logo-dark">
+        <img src="assets/full-logo-light.png" alt="Locian" class="nav-logo-text logo-light" style="display:none;">
+      </a>
+
+      <nav aria-label="Main navigation">
+        <ul class="nav-menu">
+          <li><a href="index.html" class="nav-link">Home</a></li>
+          <li><a href="guide.html" class="nav-link">Documentation</a></li>
+          <li><a href="privacy.html" class="nav-link active">Privacy</a></li>
+          <li><a href="terms.html" class="nav-link">Terms</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="https://github.com/cipherAman/Locian/releases" target="_blank" rel="noopener noreferrer" class="status-pill" title="Latest stable release">
+          <span class="status-dot"></span>
+          <span>v1.1.0 Stable</span>
+        </a>
+
+        <button id="themeToggleBtn" class="theme-toggle-btn" title="Toggle theme" aria-label="Toggle theme">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+
+        <a href="https://github.com/cipherAman/Locian" target="_blank" rel="noopener noreferrer" class="btn-secondary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+
+        <a href="https://github.com/cipherAman/Locian/releases/latest" target="_blank" rel="noopener noreferrer" class="btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span>Get APK</span>
+        </a>
+
+        <button id="mobileNavToggle" class="mobile-nav-toggle" aria-label="Toggle navigation menu">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Drawer Menu -->
+  <div id="mobileDrawer" class="mobile-drawer">
+    <a href="index.html" class="nav-link">🏠 Home</a>
+    <a href="guide.html" class="nav-link">📖 Documentation</a>
+    <a href="privacy.html" class="nav-link active">🔒 Privacy Policy</a>
+    <a href="terms.html" class="nav-link">📜 Terms of Use</a>
+    <a href="https://github.com/cipherAman/Locian/releases/latest" target="_blank" rel="noopener noreferrer" class="btn-primary" style="margin-top: 10px;">
+      📥 Download APK (v1.1.0)
+    </a>
+  </div>
+
+  <!-- Layout -->
+  <div class="docs-wrapper">
+    <div class="container docs-layout">
+
+      <!-- Sticky Sidebar -->
+      <aside class="docs-sidebar">
+        <div class="docs-sidebar-section">
+          <div class="docs-sidebar-title">Privacy Policy</div>
+          <ul class="docs-nav-list">
+            <li><a href="#overview" class="docs-nav-link active">1. Overview & Commitment</a></li>
+            <li><a href="#local-data" class="docs-nav-link">2. On-Device Data Storage</a></li>
+            <li><a href="#network-usage" class="docs-nav-link">3. Network & Downloads</a></li>
+            <li><a href="#permissions" class="docs-nav-link">4. Android Permissions</a></li>
+            <li><a href="#website" class="docs-nav-link">5. Documentation Website</a></li>
+            <li><a href="#your-control" class="docs-nav-link">6. Deletion & Control</a></li>
+            <li><a href="#contact" class="docs-nav-link">7. Updates & Contact</a></li>
+          </ul>
+        </div>
+      </aside>
+
+      <!-- Main Content -->
+      <main class="docs-content">
+        <div class="docs-header">
+          <h1 class="docs-title">Privacy Policy</h1>
+          <p class="docs-lead">
+            <strong>Effective Date:</strong> December 7, 2026 &nbsp;·&nbsp; Locian is engineered for 100% private, on-device AI inference without cloud accounts, telemetry, or tracking.
+          </p>
+        </div>
+
+        <section class="docs-section" id="overview">
+          <h2 class="docs-h2">1. Overview & Privacy Commitment</h2>
+          <p class="docs-p">
+            Locian ("the App") is an open-source Android application that executes quantized GGUF language models locally on your device using native <code>llama.cpp</code> bindings.
+          </p>
+          <div class="callout callout-info">
+            <div class="callout-title">Zero Collection Guarantee</div>
+            Locian contains <strong>no analytics SDKs, no ad networks, no crash-reporting uploads, no telemetry endpoints, and no cloud inference servers</strong>. We do not collect, sell, rent, or transmit your prompts, conversations, or personal data.
+          </div>
+        </section>
+
+        <section class="docs-section" id="local-data">
+          <h2 class="docs-h2">2. On-Device Data Storage</h2>
+          <p class="docs-p">
+            All user data created inside the App stays exclusively inside your Android device's private application storage directory:
+          </p>
+          <ul class="docs-list">
+            <li><strong>Prompts & Conversations:</strong> Messages, thinking blocks, conversation history, and search indices (Room SQLite with FTS4) remain strictly on your device.</li>
+            <li><strong>Context Memory & Preferences:</strong> Extracted session memory snippets, selected system prompts, sampling settings, and theme preferences (Jetpack DataStore) are stored locally.</li>
+            <li><strong>Model Files (GGUF):</strong> Downloaded or sideloaded GGUF weights reside locally in your device storage and are loaded solely into on-device RAM.</li>
+            <li><strong>OS Auto Backup:</strong> The Android manifest enables standard <code>android:allowBackup="true"</code>. If you have Android OS backup enabled in your system settings, Android itself controls device-level backup behavior according to your device account configuration.</li>
+          </ul>
+        </section>
+
+        <section class="docs-section" id="network-usage">
+          <h2 class="docs-h2">3. Network Access & Model Downloads</h2>
+          <p class="docs-p">
+            AI generation, tokenization, context retrieval, and model benchmarking run <strong>100% offline</strong> with zero network calls. Network requests occur <strong>only</strong> when you explicitly start a model download:
+          </p>
+          <ul class="docs-list">
+            <li>When you tap <strong>Download</strong> on a model in the catalog, <code>ModelDownloadService</code> opens a direct HTTPS request to the listed third-party host (such as <code>huggingface.co</code>) to download the <code>.gguf</code> file.</li>
+            <li>During that download, the third-party host receives standard HTTP request metadata (such as your IP address and requested file path) subject to that host's own privacy policy.</li>
+            <li>If you sideload <code>.gguf</code> files from local storage instead, Locian never makes a network connection at all.</li>
+          </ul>
+        </section>
+
+        <section class="docs-section" id="permissions">
+          <h2 class="docs-h2">4. Android Permissions</h2>
+          <p class="docs-p">
+            Locian requests only the permissions strictly required for local model execution and background downloads:
+          </p>
+          <ul class="docs-list">
+            <li><code>INTERNET</code> &amp; <code>ACCESS_NETWORK_STATE</code> — used exclusively for user-initiated GGUF model downloads and verifying network connectivity before downloading.</li>
+            <li><code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_DATA_SYNC</code> &amp; <code>WAKE_LOCK</code> — keep large multi-gigabyte model downloads active reliably without OS interruption.</li>
+            <li><code>POST_NOTIFICATIONS</code> — display download progress and completion notifications on Android 13+.</li>
+            <li><strong>System File Picker (SAF):</strong> Accessed only when you choose to import a custom local <code>.gguf</code> model file.</li>
+          </ul>
+        </section>
+
+        <section class="docs-section" id="website">
+          <h2 class="docs-h2">5. Documentation Website</h2>
+          <p class="docs-p">
+            This documentation site (<code>https://cipheraman.github.io/Locian/</code>) is a static site hosted on GitHub Pages:
+          </p>
+          <ul class="docs-list">
+            <li>The site sets no tracking cookies and runs no analytics or advertising scripts.</li>
+            <li>Theme selection (Dark / Light mode) is saved locally in your browser via <code>localStorage</code>.</li>
+            <li>Stylesheets request web fonts from Google Fonts (<code>fonts.googleapis.com</code> / <code>fonts.gstatic.com</code>), and hosting infrastructure logs are governed by GitHub's Privacy Statement.</li>
+          </ul>
+        </section>
+
+        <section class="docs-section" id="your-control">
+          <h2 class="docs-h2">6. Data Deletion & User Control</h2>
+          <p class="docs-p">
+            Because all application data resides solely on your hardware, you remain in full control at all times:
+          </p>
+          <ul class="docs-list">
+            <li>Delete individual conversations or remove downloaded GGUF model files directly inside the App.</li>
+            <li>Revoke notifications or background network permissions in Android system settings at any time.</li>
+            <li>Clear app storage or uninstall Locian to permanently erase all local chats, memories, preferences, and stored models.</li>
+          </ul>
+        </section>
+
+        <section class="docs-section" id="contact">
+          <h2 class="docs-h2">7. Changes & Contact</h2>
+          <p class="docs-p">
+            Updates to this Privacy Policy will be published on this page with an updated effective date. Locian does not target or knowingly collect information from children under 13 (as no user data is collected at all).
+          </p>
+          <p class="docs-p">
+            For privacy questions or security reports, open an issue on <a href="https://github.com/cipherAman/Locian/issues" target="_blank" rel="noopener noreferrer" style="color: var(--accent-red);">GitHub Issues</a> or submit a confidential report via <a href="https://github.com/cipherAman/Locian/security/advisories" target="_blank" rel="noopener noreferrer" style="color: var(--accent-red);">GitHub Security Advisories</a>.
+          </p>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-content">
+        <div class="footer-brand">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <img src="assets/logo.png" alt="Locian Logo" style="width: 32px; height: 32px;">
+            <strong style="font-size: 1.2rem; letter-spacing: -0.5px;">LOCIAN</strong>
+          </div>
+          <p class="footer-desc">
+            100% on-device private AI engine for Android. Built with Jetpack Compose, Kotlin, and llama.cpp.
+          </p>
+        </div>
+
+        <div class="footer-links-group">
+          <div>
+            <div class="footer-col-title">Navigation</div>
+            <ul class="footer-links">
+              <li><a href="index.html" class="footer-link">Home</a></li>
+              <li><a href="guide.html" class="footer-link">Documentation</a></li>
+              <li><a href="index.html#simulator" class="footer-link">Live Demo</a></li>
+              <li><a href="index.html#models" class="footer-link">Model Catalog</a></li>
+            </ul>
+          </div>
+
+          <div>
+            <div class="footer-col-title">Legal & Resources</div>
+            <ul class="footer-links">
+              <li><a href="privacy.html" class="footer-link">Privacy Policy</a></li>
+              <li><a href="terms.html" class="footer-link">Terms of Use</a></li>
+              <li><a href="sitemap.xml" class="footer-link">Sitemap</a></li>
+              <li><a href="https://github.com/cipherAman/Locian" target="_blank" rel="noopener noreferrer" class="footer-link">GitHub Repository</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p>© 2026 Locian. Licensed under Apache License 2.0 &amp; MIT. Inference engine powered by llama.cpp.</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Main JavaScript -->
+  <script src="js/main.js"></script>
+</body>
+</html>
