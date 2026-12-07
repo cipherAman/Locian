@@ -65,19 +65,31 @@ class ModelDownloadManager @Inject constructor(
     }
 
     fun cancelDownload(modelId: String) {
-        val intent = Intent(context, ModelDownloadService::class.java).apply {
-            action = ModelDownloadService.ACTION_CANCEL_DOWNLOAD
-            putExtra(ModelDownloadService.EXTRA_MODEL_ID, modelId)
+        val status = _downloadProgressMap.value[modelId]?.status
+        val isActiveDownload = status == DownloadStatus.DOWNLOADING || status == DownloadStatus.VERIFYING
+        if (isActiveDownload) {
+            val intent = Intent(context, ModelDownloadService::class.java).apply {
+                action = ModelDownloadService.ACTION_CANCEL_DOWNLOAD
+                putExtra(ModelDownloadService.EXTRA_MODEL_ID, modelId)
+            }
+            // Only send cancel intent when a download is actively running so deleting idle models
+            // does not start a background service needlessly.
+            runCatching {
+                context.startService(intent)
+            }
         }
-        context.startService(intent)
 
         _downloadProgressMap.update { current ->
-            val updated = current.toMutableMap()
-            updated[modelId] = DownloadProgress(
-                modelId = modelId,
-                status = DownloadStatus.PAUSED
-            )
-            updated
+            if (!current.containsKey(modelId)) {
+                current
+            } else {
+                val updated = current.toMutableMap()
+                updated[modelId] = DownloadProgress(
+                    modelId = modelId,
+                    status = DownloadStatus.PAUSED
+                )
+                updated
+            }
         }
     }
 }

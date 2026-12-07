@@ -15,12 +15,16 @@
 
 package io.locian.feature.models.download
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -28,11 +32,13 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
 import io.locian.core.model.DownloadProgress
 import io.locian.core.model.DownloadStatus
 import io.locian.core.model.ModelInfo
 import io.locian.domain.inference.usecases.DownloadModelUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +47,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
@@ -50,7 +57,12 @@ class ModelDownloadService : Service() {
     companion object {
         const val CHANNEL_ID = "locian_model_downloads"
         const val CHANNEL_NAME = "Model Downloads"
-        const val NOTIFICATION_ID = 9001
+        const val ALERT_CHANNEL_ID = "locian_model_download_alerts"
+        const val ALERT_CHANNEL_NAME = "Download Alerts"
+
+        private const val PROGRESS_NOTIF_BASE_ID = 9000
+        private const val COMPLETION_NOTIF_BASE_ID = 50000
+        private const val NOTIF_UPDATE_THROTTLE_MS = 1000L
 
         const val ACTION_START_DOWNLOAD = "io.locian.ACTION_START_DOWNLOAD"
         const val ACTION_CANCEL_DOWNLOAD = "io.locian.ACTION_CANCEL_DOWNLOAD"
@@ -71,6 +83,12 @@ class ModelDownloadService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeDownloadJobs = ConcurrentHashMap<String, Job>()
+    private val latestProgressNotifications = ConcurrentHashMap<String, Notification>()
+    private val cancelledModelIds = ConcurrentHashMap.newKeySet<String>()
+    private val foregroundLock = Any()
+
+    @Volatile
+    private var foregroundModelId: String? = null
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
@@ -79,17 +97,23 @@ class ModelDownloadService : Service() {
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        createNotificationChannel()
+        createNotificationChannels()
         acquireLocks()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START_DOWNLOAD -> {
-                val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: return START_NOT_STICKY
+                val modelId = intent.getStringExtra(EXTRA_MODEL_ID)
                 val modelName = intent.getStringExtra(EXTRA_MODEL_NAME) ?: "Model"
-                val downloadUrl = intent.getStringExtra(EXTRA_DOWNLOAD_URL) ?: return START_NOT_STICKY
-                val filename = intent.getStringExtra(EXTRA_FILENAME) ?: return START_NOT_STICKY
+                val downloadUrl = intent.getStringExtra(EXTRA_DOWNLOAD_URL)
+                val filename = intent.getStringExtra(EXTRA_FILENAME)
+                if (modelId.isNullOrBlank() || downloadUrl.isNullOrBlank() || filename.isNullOrBlank()) {
+                    if (activeDownloadJobs.isEmpty()) {
+                        stopSelf()
+                    }
+                    return START_NOT_STICKY
+                }
                 val sizeBytes = intent.getLongExtra(EXTRA_SIZE_BYTES, 0L)
                 val sha256 = intent.getStringExtra(EXTRA_SHA256)
 
@@ -109,6 +133,14 @@ class ModelDownloadService : Service() {
                 val modelId = intent.getStringExtra(EXTRA_MODEL_ID)
                 if (modelId != null) {
                     cancelModelDownload(modelId)
+                } else if (activeDownloadJobs.isEmpty()) {
+                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+            else -> {
+                if (activeDownloadJobs.isEmpty()) {
+                    stopSelf()
                 }
             }
         }
@@ -117,157 +149,260 @@ class ModelDownloadService : Service() {
 
     private fun startModelDownload(model: ModelInfo) {
         if (activeDownloadJobs.containsKey(model.id)) return
+        cancelledModelIds.remove(model.id)
 
-        // Start foreground immediately with placeholder notification
-        val notification = createNotification(
+        val progressNotifId = progressNotificationId(model.id)
+        val initialNotification = createProgressNotification(
             title = "Downloading ${model.name}",
             content = "Connecting to server...",
             progress = 0,
             indeterminate = true,
             modelId = model.id
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(
-                this,
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        latestProgressNotifications[model.id] = initialNotification
+
+        synchronized(foregroundLock) {
+            if (foregroundModelId == null) {
+                foregroundModelId = model.id
+                promoteToForeground(progressNotifId, initialNotification)
+            } else {
+                notifySafely(progressNotifId, initialNotification)
+            }
         }
 
         val modelsDir = File(filesDir, "models")
         if (!modelsDir.exists()) modelsDir.mkdirs()
 
         val job = serviceScope.launch {
-            downloadModelUseCase(model, modelsDir)
-                .catch { error ->
-                    val failedProgress = DownloadProgress(
-                        modelId = model.id,
-                        status = DownloadStatus.FAILED,
-                        errorMessage = error.localizedMessage ?: "Download failed"
-                    )
-                    downloadManager.updateProgress(model.id, failedProgress)
-                    showCompletionNotification(
-                        title = "${model.name} download failed",
-                        content = error.localizedMessage ?: "Unknown network error",
-                        isSuccess = false
-                    )
-                    checkStopSelf(model.id)
-                }
-                .collect { progress ->
-                    downloadManager.updateProgress(model.id, progress)
+            var lastNotifyMs = 0L
+            var lastNotifyPercent = -1
 
-                    when (progress.status) {
-                        DownloadStatus.DOWNLOADING -> {
-                            val downloadedMb = progress.downloadedBytes / (1024 * 1024)
-                            val totalMb = progress.totalBytes / (1024 * 1024)
-                            val speedMb = progress.speedBytesPerSec / (1024f * 1024f)
-                            val speedStr = String.format("%.1f MB/s", speedMb)
-
-                            val contentText = if (totalMb > 0) {
-                                "$downloadedMb MB / $totalMb MB ($speedStr)"
-                            } else {
-                                "$downloadedMb MB downloaded ($speedStr)"
-                            }
-
-                            val updatedNotif = createNotification(
-                                title = "Downloading ${model.name}",
-                                content = contentText,
-                                progress = progress.progressPercentage,
-                                indeterminate = progress.totalBytes <= 0,
-                                modelId = model.id
-                            )
-                            notificationManager.notify(NOTIFICATION_ID, updatedNotif)
-                        }
-                        DownloadStatus.VERIFYING -> {
-                            val verifyingNotif = createNotification(
-                                title = "Verifying ${model.name}",
-                                content = "Checking SHA-256 integrity...",
-                                progress = 100,
-                                indeterminate = true,
-                                modelId = model.id
-                            )
-                            notificationManager.notify(NOTIFICATION_ID, verifyingNotif)
-                        }
-                        DownloadStatus.COMPLETED -> {
+            try {
+                downloadModelUseCase(model, modelsDir)
+                    .catch { error ->
+                        if (error is CancellationException) throw error
+                        val failedProgress = DownloadProgress(
+                            modelId = model.id,
+                            status = DownloadStatus.FAILED,
+                            errorMessage = error.localizedMessage ?: "Download failed"
+                        )
+                        downloadManager.updateProgress(model.id, failedProgress)
+                        if (!cancelledModelIds.remove(model.id)) {
                             showCompletionNotification(
-                                title = "${model.name} downloaded",
-                                content = "Ready to load and chat offline.",
-                                isSuccess = true
-                            )
-                            checkStopSelf(model.id)
-                        }
-                        DownloadStatus.FAILED -> {
-                            showCompletionNotification(
+                                modelId = model.id,
                                 title = "${model.name} download failed",
-                                content = progress.errorMessage ?: "Download failed",
+                                content = error.localizedMessage ?: "Unknown network error",
                                 isSuccess = false
                             )
-                            checkStopSelf(model.id)
                         }
-                        DownloadStatus.PAUSED -> {
-                            checkStopSelf(model.id)
-                        }
-                        else -> {}
+                        finishDownload(model.id)
                     }
-                }
+                    .collect { progress ->
+                        downloadManager.updateProgress(model.id, progress)
+
+                        when (progress.status) {
+                            DownloadStatus.DOWNLOADING -> {
+                                val now = System.currentTimeMillis()
+                                val shouldUpdateNotif = now - lastNotifyMs >= NOTIF_UPDATE_THROTTLE_MS ||
+                                    (progress.progressPercentage == 100 && lastNotifyPercent != 100) ||
+                                    lastNotifyMs == 0L
+
+                                if (shouldUpdateNotif) {
+                                    lastNotifyMs = now
+                                    lastNotifyPercent = progress.progressPercentage
+
+                                    val downloadedMb = progress.downloadedBytes / (1024 * 1024)
+                                    val totalMb = progress.totalBytes / (1024 * 1024)
+                                    val speedMb = progress.speedBytesPerSec / (1024f * 1024f)
+                                    val speedStr = String.format(Locale.US, "%.1f MB/s", speedMb)
+
+                                    val contentText = if (totalMb > 0) {
+                                        "$downloadedMb MB / $totalMb MB ($speedStr)"
+                                    } else {
+                                        "$downloadedMb MB downloaded ($speedStr)"
+                                    }
+
+                                    val updatedNotif = createProgressNotification(
+                                        title = "Downloading ${model.name}",
+                                        content = contentText,
+                                        progress = progress.progressPercentage,
+                                        indeterminate = progress.totalBytes <= 0,
+                                        modelId = model.id
+                                    )
+                                    latestProgressNotifications[model.id] = updatedNotif
+                                    notifySafely(progressNotifId, updatedNotif)
+                                }
+                            }
+                            DownloadStatus.VERIFYING -> {
+                                val verifyingNotif = createProgressNotification(
+                                    title = "Verifying ${model.name}",
+                                    content = "Checking SHA-256 integrity...",
+                                    progress = 100,
+                                    indeterminate = true,
+                                    modelId = model.id
+                                )
+                                latestProgressNotifications[model.id] = verifyingNotif
+                                notifySafely(progressNotifId, verifyingNotif)
+                            }
+                            DownloadStatus.COMPLETED -> {
+                                cancelledModelIds.remove(model.id)
+                                showCompletionNotification(
+                                    modelId = model.id,
+                                    title = "${model.name} downloaded",
+                                    content = "Ready to load and chat offline.",
+                                    isSuccess = true
+                                )
+                                finishDownload(model.id)
+                            }
+                            DownloadStatus.FAILED -> {
+                                if (!cancelledModelIds.remove(model.id)) {
+                                    showCompletionNotification(
+                                        modelId = model.id,
+                                        title = "${model.name} download failed",
+                                        content = progress.errorMessage ?: "Download failed",
+                                        isSuccess = false
+                                    )
+                                }
+                                finishDownload(model.id)
+                            }
+                            DownloadStatus.PAUSED -> {
+                                finishDownload(model.id)
+                            }
+                            else -> {}
+                        }
+                    }
+            } finally {
+                // Ensure progress notification and active tracking are always cleaned up on cancellation
+                finishDownload(model.id)
+            }
         }
 
         activeDownloadJobs[model.id] = job
     }
 
     private fun cancelModelDownload(modelId: String) {
+        cancelledModelIds.add(modelId)
         val job = activeDownloadJobs.remove(modelId)
         job?.cancel()
         downloadManager.updateProgress(
             modelId,
             DownloadProgress(modelId = modelId, status = DownloadStatus.PAUSED)
         )
-        if (activeDownloadJobs.isEmpty()) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+        finishDownload(modelId)
+    }
+
+    private fun finishDownload(completedModelId: String) {
+        synchronized(foregroundLock) {
+            activeDownloadJobs.remove(completedModelId)
+            latestProgressNotifications.remove(completedModelId)
+            val completedProgressId = progressNotificationId(completedModelId)
+
+            if (activeDownloadJobs.isEmpty()) {
+                foregroundModelId = null
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                notificationManager.cancel(completedProgressId)
+                stopSelf()
+            } else {
+                if (foregroundModelId == completedModelId) {
+                    val nextModelId = activeDownloadJobs.keys.firstOrNull()
+                    val nextNotification = nextModelId?.let { latestProgressNotifications[it] }
+                    if (nextModelId != null && nextNotification != null) {
+                        foregroundModelId = nextModelId
+                        promoteToForeground(progressNotificationId(nextModelId), nextNotification)
+                    } else {
+                        foregroundModelId = null
+                        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    }
+                }
+                notificationManager.cancel(completedProgressId)
+            }
         }
     }
 
-    private fun checkStopSelf(completedModelId: String) {
-        activeDownloadJobs.remove(completedModelId)
-        if (activeDownloadJobs.isEmpty()) {
-            stopForeground(STOP_FOREGROUND_DETACH)
-            stopSelf()
+    private fun promoteToForeground(notificationId: Int, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceCompat.startForeground(
+                this,
+                notificationId,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(notificationId, notification)
         }
     }
 
-    private fun createNotification(
+    private fun createProgressNotification(
         title: String,
         content: String,
         progress: Int,
         indeterminate: Boolean,
         modelId: String
-    ) = NotificationCompat.Builder(this, CHANNEL_ID)
-        .setContentTitle(title)
-        .setContentText(content)
-        .setSmallIcon(android.R.drawable.stat_sys_download)
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setProgress(100, progress, indeterminate)
-        .addAction(
-            android.R.drawable.ic_menu_close_clear_cancel,
-            "Cancel",
-            createCancelPendingIntent(modelId)
-        )
-        .build()
+    ): Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setLocalOnly(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setProgress(100, progress, indeterminate)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Cancel",
+                createCancelPendingIntent(modelId)
+            )
+        createOpenAppPendingIntent()?.let { builder.setContentIntent(it) }
+        return builder.build()
+    }
 
-    private fun showCompletionNotification(title: String, content: String, isSuccess: Boolean) {
-        val icon = if (isSuccess) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error
-        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun showCompletionNotification(
+        modelId: String,
+        title: String,
+        content: String,
+        isSuccess: Boolean
+    ) {
+        val icon = if (isSuccess) {
+            android.R.drawable.stat_sys_download_done
+        } else {
+            android.R.drawable.stat_notify_error
+        }
+        val builder = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(content)
             .setSmallIcon(icon)
             .setAutoCancel(true)
-            .build()
-        notificationManager.notify(System.currentTimeMillis().toInt(), notif)
+            .setOnlyAlertOnce(false)
+            .setLocalOnly(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+        createOpenAppPendingIntent()?.let { builder.setContentIntent(it) }
+        notifySafely(completionNotificationId(modelId), builder.build())
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun notifySafely(notificationId: Int, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching {
+            notificationManager.notify(notificationId, notification)
+        }
+    }
+
+    private fun createOpenAppPendingIntent(): PendingIntent? {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        } ?: return null
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getActivity(this, 0, launchIntent, flags)
     }
 
     private fun createCancelPendingIntent(modelId: String): PendingIntent {
@@ -276,12 +411,18 @@ class ModelDownloadService : Service() {
             putExtra(EXTRA_MODEL_ID, modelId)
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        return PendingIntent.getService(this, modelId.hashCode(), intent, flags)
+        return PendingIntent.getService(this, (modelId.hashCode() and 0x7FFFFFFF), intent, flags)
     }
 
-    private fun createNotificationChannel() {
+    private fun progressNotificationId(modelId: String): Int =
+        PROGRESS_NOTIF_BASE_ID + (modelId.hashCode() and 0x3FFF)
+
+    private fun completionNotificationId(modelId: String): Int =
+        COMPLETION_NOTIF_BASE_ID + (modelId.hashCode() and 0x3FFF)
+
+    private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val progressChannel = NotificationChannel(
                 CHANNEL_ID,
                 CHANNEL_NAME,
                 NotificationManager.IMPORTANCE_LOW
@@ -289,7 +430,16 @@ class ModelDownloadService : Service() {
                 description = "Shows progress of local LLM model downloads"
                 setShowBadge(false)
             }
-            notificationManager.createNotificationChannel(channel)
+            val alertChannel = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                ALERT_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Notifies when model downloads succeed or fail"
+                setShowBadge(true)
+            }
+            notificationManager.createNotificationChannel(progressChannel)
+            notificationManager.createNotificationChannel(alertChannel)
         }
     }
 
@@ -322,11 +472,12 @@ class ModelDownloadService : Service() {
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
             wifiLock?.let { if (it.isHeld) it.release() }
-        } catch (ignored: Exception) {}
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         serviceScope.cancel()
         releaseLocks()
     }
