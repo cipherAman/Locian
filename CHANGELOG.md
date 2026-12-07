@@ -17,6 +17,25 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
+## [1.2.0] — 2026-12-08
+
+> Offline neural voice read-aloud, on-device model benchmarking, and download notification fixes.
+
+### Added
+- **Offline Neural Read-Aloud (Supertonic TTS)**: Added 100% on-device 44.1 kHz neural text-to-speech powered by `sherpa-onnx` (`2.0.3`, Apache 2.0) and `sherpa-onnx-supertonic-tts-int8` (MIT) with 10 selectable voices (`Aria (F1)`–`Oliver (M5)`), low-latency chunked streaming (`chunkForFastStreaming`), and automatic Android `TextToSpeech` fallback
+- **Chat Listen Controls & Voice Settings**: Added an inline **Listen / Stop** button on assistant responses, **Auto-Read AI Responses** toggle, speech speed control (`0.75x`–`1.50x`), one-tap voice pack installer (`80.8 MB` with SHA-256 verification and `tar.bz2` extraction), and **Test Selected Voice** preview in Settings
+- **On-Device Model Benchmarks**: Added side-by-side comparison of generation speed and first-token latency for two installed models (`BenchmarkScreen`)
+- **Website Legal & SEO Pages**: Added `privacy.html`, `terms.html`, `robots.txt`, `sitemap.xml`, and updated landing/guide pages under `docs/`
+
+### Fixed
+- **Download Notifications & Cancellation**: Requested runtime `POST_NOTIFICATIONS` permission on Android 13+, stabilized foreground download notification progress updates, and ensured HTTP calls and temp files cancel cleanly in `ModelDownloader` and `ModelDownloadService`
+- **TTS Playback Tail Completion**: Fixed `AudioTrack` (`MODE_STREAM`) draining before `stop()` using `AudioTimestamp` + `playbackHeadPosition` with silent tail padding so ending words are never clipped
+
+### Changed
+- **Permissive TTS Dependencies & R8 Rules**: Added `sherpa-onnx` (`2.0.3`, Apache 2.0) and Apache Commons Compress (`1.27.1`, Apache 2.0) to `LICENSE-DEPENDENCIES.md` alongside keep rules in `app/proguard-rules.pro` for native JNI voice callbacks
+
+---
+
 ## [1.1.0] — 2026-12-05
 
 > Major inference speed, memory intelligence, and accuracy release.

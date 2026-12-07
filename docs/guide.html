@@ -5,9 +5,114 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Documentation & User Guide — Locian</title>
   <meta name="description" content="Official documentation and user guide for Locian on-device LLM Android application. Setup, model management, parameter tuning, and troubleshooting.">
+  <meta name="keywords" content="Locian documentation, Locian user guide, Android local LLM setup, GGUF sideloading, llama.cpp Android tuning, offline AI Android FAQ">
+  <meta name="author" content="Aman Kumar">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="theme-color" content="#080b12">
+  <link rel="canonical" href="https://cipheraman.github.io/Locian/guide.html">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="sitemap.xml">
+
+  <!-- Open Graph / Facebook -->
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Locian">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://cipheraman.github.io/Locian/guide.html">
+  <meta property="og:title" content="Documentation & User Guide — Locian">
+  <meta property="og:description" content="Setup, GGUF sideloading, quantization guidelines, inference tuning, and troubleshooting for Locian on-device AI on Android.">
+  <meta property="og:image" content="https://cipheraman.github.io/Locian/assets/full-logo-dark.png">
+  <meta property="og:image:alt" content="Locian Documentation and User Guide">
+
+  <!-- Twitter -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://cipheraman.github.io/Locian/guide.html">
+  <meta name="twitter:title" content="Documentation & User Guide — Locian">
+  <meta name="twitter:description" content="Setup, GGUF sideloading, quantization guidelines, inference tuning, and troubleshooting for Locian on-device AI on Android.">
+  <meta name="twitter:image" content="https://cipheraman.github.io/Locian/assets/full-logo-dark.png">
+  <meta name="twitter:image:alt" content="Locian Documentation and User Guide">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="apple-touch-icon" href="assets/logo.png">
+
+  <!-- Structured Data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "Locian User Guide & Technical Documentation",
+        "description": "Official setup, GGUF model management, parameter tuning, and troubleshooting guide for Locian on-device AI for Android.",
+        "url": "https://cipheraman.github.io/Locian/guide.html",
+        "image": "https://cipheraman.github.io/Locian/assets/full-logo-dark.png",
+        "author": {
+          "@type": "Person",
+          "name": "Aman Kumar",
+          "url": "https://github.com/cipherAman"
+        },
+        "isPartOf": {
+          "@type": "WebSite",
+          "name": "Locian",
+          "url": "https://cipheraman.github.io/Locian/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://cipheraman.github.io/Locian/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Documentation & User Guide",
+            "item": "https://cipheraman.github.io/Locian/guide.html"
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "The app crashes immediately when I tap a model to load it.",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Out of Memory (OOM). Switch to a smaller model (such as Qwen 2.5 0.5B or Llama 3.2 1B), reduce Context Window in Settings from 4096 down to 2048 or 1024, and close background apps to free RAM."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Generation speed starts fast, then slows down after 20 seconds.",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Thermal throttling reduces SoC clock frequencies to prevent overheating. Lower the CPU Threads slider in Settings by 1 or 2 threads."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "My custom GGUF file isn't visible in the file picker.",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Ensure the file ends with a lowercase .gguf extension and is placed in your primary /sdcard/Download/ folder so Android Storage Access Framework can read it."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "The model repeats itself in loops or generates gibberish.",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Temperature may be set too high (> 1.2) or repetition penalty is needed. Reset Temperature and Top-P in Settings."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,7 +136,7 @@
         <img src="assets/full-logo-light.png" alt="Locian" class="nav-logo-text logo-light" style="display:none;">
       </a>
 
-      <nav>
+      <nav aria-label="Main navigation">
         <ul class="nav-menu">
           <li><a href="index.html" class="nav-link">Home</a></li>
           <li><a href="guide.html" class="nav-link active">Documentation</a></li>
@@ -658,6 +763,9 @@
             <div class="footer-col-title">Resources</div>
             <ul class="footer-links">
               <li><a href="USER_GUIDE.md" class="footer-link">Raw Markdown Guide</a></li>
+              <li><a href="privacy.html" class="footer-link">Privacy Policy</a></li>
+              <li><a href="terms.html" class="footer-link">Terms of Use</a></li>
+              <li><a href="sitemap.xml" class="footer-link">Sitemap</a></li>
               <li><a href="https://github.com/ggerganov/llama.cpp" target="_blank" rel="noopener noreferrer" class="footer-link">llama.cpp Engine</a></li>
               <li><a href="https://github.com/cipherAman/Locian" target="_blank" rel="noopener noreferrer" class="footer-link">GitHub Repository</a></li>
             </ul>

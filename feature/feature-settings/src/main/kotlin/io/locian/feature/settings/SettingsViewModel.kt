@@ -21,7 +21,11 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.locian.core.model.InferenceConfig
+import io.locian.core.model.NeuralVoice
+import io.locian.core.model.VoicePackState
 import io.locian.data.datastore.AppPreferences
+import io.locian.domain.inference.repository.SpeechController
+import io.locian.domain.inference.repository.VoiceRepository
 import io.locian.inference.DeviceMemoryHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,17 +40,29 @@ data class SettingsUiState(
     val config: InferenceConfig = InferenceConfig(),
     val isDarkTheme: Boolean? = null,
     val showThinking: Boolean = true,
+    val autoReadResponses: Boolean = false,
+    val speechSpeed: Float = 1.0f,
+    val selectedSpeakerId: Int = AppPreferences.DEFAULT_SUPERTONIC_SPEAKER_ID,
+    val availableVoices: List<NeuralVoice> = emptyList(),
+    val voicePackState: VoicePackState = VoicePackState.NotInstalled,
+    val isTestingVoice: Boolean = false,
+    val speechErrorMessage: String? = null,
     val maxCpuCores: Int = 8
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val appPreferences: AppPreferences
+    private val appPreferences: AppPreferences,
+    private val voiceRepository: VoiceRepository,
+    private val speechController: SpeechController
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        SettingsUiState(maxCpuCores = Runtime.getRuntime().availableProcessors())
+        SettingsUiState(
+            availableVoices = voiceRepository.availableVoices,
+            maxCpuCores = Runtime.getRuntime().availableProcessors()
+        )
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
@@ -61,6 +77,36 @@ class SettingsViewModel @Inject constructor(
 
         appPreferences.showThinking.onEach { show ->
             _uiState.update { it.copy(showThinking = show) }
+        }.launchIn(viewModelScope)
+
+        appPreferences.autoReadResponses.onEach { enabled ->
+            _uiState.update { it.copy(autoReadResponses = enabled) }
+        }.launchIn(viewModelScope)
+
+        appPreferences.speechSpeed.onEach { speed ->
+            _uiState.update { it.copy(speechSpeed = speed) }
+        }.launchIn(viewModelScope)
+
+        appPreferences.supertonicSpeakerId.onEach { speakerId ->
+            _uiState.update { it.copy(selectedSpeakerId = speakerId) }
+        }.launchIn(viewModelScope)
+
+        voiceRepository.voicePackState.onEach { packState ->
+            _uiState.update { it.copy(voicePackState = packState) }
+            if (packState is VoicePackState.Installed) {
+                speechController.warmUp()
+            }
+        }.launchIn(viewModelScope)
+
+        speechController.state.onEach { speech ->
+            val testing = speech.activeMessageId == "__voice_sample__" &&
+                (speech.isPreparing || speech.isSpeaking)
+            _uiState.update {
+                it.copy(
+                    isTestingVoice = testing,
+                    speechErrorMessage = speech.errorMessage
+                )
+            }
         }.launchIn(viewModelScope)
     }
 
@@ -79,6 +125,44 @@ class SettingsViewModel @Inject constructor(
     fun setShowThinking(show: Boolean) {
         viewModelScope.launch {
             appPreferences.setShowThinking(show)
+        }
+    }
+
+    fun setAutoReadResponses(enabled: Boolean) {
+        viewModelScope.launch {
+            appPreferences.setAutoReadResponses(enabled)
+        }
+    }
+
+    fun setSpeechSpeed(speed: Float) {
+        speechController.setSpeed(speed)
+    }
+
+    fun selectVoice(speakerId: Int) {
+        viewModelScope.launch {
+            appPreferences.setSupertonicSpeakerId(speakerId)
+        }
+    }
+
+    fun downloadVoicePack() {
+        voiceRepository.startDownloadVoicePack()
+    }
+
+    fun cancelVoiceDownload() {
+        voiceRepository.cancelDownload()
+    }
+
+    fun deleteVoicePack() {
+        viewModelScope.launch {
+            voiceRepository.deleteVoicePack()
+        }
+    }
+
+    fun toggleTestVoice() {
+        if (_uiState.value.isTestingVoice) {
+            speechController.stop()
+        } else {
+            speechController.speakSample(speakerId = _uiState.value.selectedSpeakerId)
         }
     }
 

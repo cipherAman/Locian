@@ -38,6 +38,8 @@ exist in the dependency graph.
 | Markwon Core | 4.6.2 | Apache 2.0 |
 | Markwon Syntax Highlight | 4.6.2 | Apache 2.0 |
 | Coil 3 Compose | 3.0.4 | Apache 2.0 |
+| Sherpa-ONNX (includes ONNX Runtime) | 2.0.3 | Apache 2.0 / MIT |
+| Apache Commons Compress | 1.27.1 | Apache 2.0 |
 | JUnit 4 | 4.13.2 | EPL 1.0 |
 | AndroidX JUnit | 1.2.1 | Apache 2.0 |
 | AndroidX Espresso Core | 3.6.1 | Apache 2.0 |

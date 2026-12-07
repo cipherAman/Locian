@@ -11,6 +11,8 @@ navigationCompose = "2.8.5"
 room = "2.6.1"
 datastore = "1.1.2"
 okhttp = "4.12.0"
+sherpaOnnx = "2.0.3"
+commonsCompress = "1.27.1"
 coroutines = "1.10.1"
 serialization = "1.7.3"
 markwon = "4.6.2"
@@ -59,6 +61,10 @@ androidx-datastore-preferences = { group = "androidx.datastore", name = "datasto
 
 # Networking (OkHttp)
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+
+# On-Device Neural TTS (Sherpa-ONNX Apache 2.0)
+sherpa-onnx = { group = "com.k2fsa.sherpa.onnx", name = "sherpa-onnx", version.ref = "sherpaOnnx" }
+commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 
 # Serialization

@@ -15,8 +15,13 @@
 
 package io.locian.feature.models
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +51,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -97,12 +103,24 @@ import io.locian.core.ui.theme.WarningAmber
 fun ModelsScreen(
     viewModel: ModelsViewModel,
     onNavigateBack: () -> Unit,
+    onNavigateToBenchmarks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     var modelPendingDeletion by remember { mutableStateOf<ModelInfo?>(null) }
+    var pendingDownloadModel by remember { mutableStateOf<ModelInfo?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        pendingDownloadModel?.let { model ->
+            pendingDownloadModel = null
+            viewModel.downloadModel(model)
+        }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -138,6 +156,9 @@ fun ModelsScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onNavigateToBenchmarks, enabled = !uiState.isLoadingModel) {
+                        Icon(Icons.Default.Speed, contentDescription = "Model benchmarks")
+                    }
                     IconButton(onClick = { filePickerLauncher.launch("*/*") }) {
                         Icon(Icons.Default.FolderOpen, contentDescription = "Import .GGUF")
                     }
@@ -256,7 +277,19 @@ fun ModelsScreen(
                             isActive = isActive,
                             downloadProgress = progress,
                             deviceRamGb = (uiState.hardwareInfo?.totalRamMb ?: 4096) / 1024,
-                            onDownload = { viewModel.downloadModel(model) },
+                            onDownload = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    pendingDownloadModel = model
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.downloadModel(model)
+                                }
+                            },
                             onCancel = { viewModel.cancelDownload(model.id) },
                             onLoad = { downloadedMatch?.let { viewModel.loadModel(it) } },
                             onDelete = { modelPendingDeletion = downloadedMatch ?: model }
@@ -373,7 +406,8 @@ fun CuratedModelCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDownloading = downloadProgress?.status == DownloadStatus.DOWNLOADING
+    val isVerifying = downloadProgress?.status == DownloadStatus.VERIFYING
+    val isDownloading = downloadProgress?.status == DownloadStatus.DOWNLOADING || isVerifying
     val isCompatible = deviceRamGb >= model.minRamGb
 
     Card(
@@ -511,16 +545,22 @@ fun CuratedModelCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${downloadProgress.progressPercentage}% (${Formatters.formatBytes(downloadProgress.downloadedBytes)} / ${Formatters.formatBytes(downloadProgress.totalBytes)})",
+                            text = if (isVerifying) {
+                                "Verifying SHA-256 integrity..."
+                            } else {
+                                "${downloadProgress.progressPercentage}% (${Formatters.formatBytes(downloadProgress.downloadedBytes)} / ${Formatters.formatBytes(downloadProgress.totalBytes)})"
+                            },
                             style = MaterialTheme.typography.labelSmall
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = Formatters.formatSpeed(downloadProgress.speedBytesPerSec),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CyanNeon
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            if (!isVerifying) {
+                                Text(
+                                    text = Formatters.formatSpeed(downloadProgress.speedBytesPerSec),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyanNeon
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
                             IconButton(
                                 onClick = onCancel,
                                 modifier = Modifier.size(24.dp)
@@ -535,13 +575,22 @@ fun CuratedModelCard(
                         }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { downloadProgress.progressPercentage / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = CyanNeon
-                    )
+                    if (isVerifying || downloadProgress.totalBytes <= 0L) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = CyanNeon
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { downloadProgress.progressPercentage / 100f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = CyanNeon
+                        )
+                    }
                 }
             }
         }

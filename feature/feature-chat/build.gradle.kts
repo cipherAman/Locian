@@ -31,6 +31,12 @@ dependencies {
     implementation(project(":core:core-ui"))
     implementation(project(":domain:domain-inference"))
     implementation(project(":data:data-datastore"))
+    implementation(libs.sherpa.onnx) {
+        artifact {
+            extension = "aar"
+            type = "aar"
+        }
+    }
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

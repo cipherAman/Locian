@@ -4,6 +4,15 @@
     native <methods>;
 }
 
+# ── Sherpa-ONNX Supertonic Neural TTS (AAR ships empty proguard.txt) ──────────
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keepclassmembers class com.k2fsa.sherpa.onnx.** {
+    native <methods>;
+}
+-keep class io.locian.data.repository.SupertonicSpeechControllerImpl$SupertonicAudioCallback {
+    *;
+}
+
 # ── Hilt / Dagger ─────────────────────────────────────────────────────────────
 -keep class dagger.hilt.** { *; }
 -keepclassmembers class * {

@@ -38,3 +38,6 @@ Thumbs.db
 
 # Kotlin scratch files
 *.kts.compiled
+
+# Local maintainer playbook
+/MAINTAINER_GUIDE.md
