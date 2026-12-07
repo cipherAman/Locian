@@ -20,7 +20,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -32,8 +31,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -68,13 +65,16 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -93,6 +93,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -150,6 +151,12 @@ fun ChatScreen(
         uiState.errorMessage?.let { error ->
             snackbarHostState.showSnackbar(error)
             viewModel.clearError()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.stopSpeaking()
         }
     }
 
@@ -360,7 +367,12 @@ fun ChatScreen(
                     }
 
                     items(uiState.messages, key = { it.id }) { message ->
-                        MessageBubble(message = message, showThinking = uiState.showThinking)
+                        MessageBubble(
+                            message = message,
+                            showThinking = uiState.showThinking,
+                            isSpeaking = uiState.speakingMessageId == message.id,
+                            onToggleSpeak = { viewModel.toggleSpeakMessage(message) }
+                        )
                     }
 
                     if (hasStreamItem) {
@@ -432,6 +444,8 @@ fun ChatScreen(
 fun MessageBubble(
     message: ChatMessage,
     showThinking: Boolean = true,
+    isSpeaking: Boolean = false,
+    onToggleSpeak: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isUser = message.role == ChatRole.USER
@@ -440,6 +454,9 @@ fun MessageBubble(
     val scope = rememberCoroutineScope()
     val parsed = remember(message.content) {
         MessageContentParser.parse(message.content, isStreaming = false)
+    }
+    val hasSpeakableContent = remember(message.content) {
+        MessageContentParser.toSpeakableText(message.content).isNotBlank()
     }
 
     if (isUser) {
@@ -605,6 +622,45 @@ fun MessageBubble(
                         tint = if (isCopied) CyanNeon else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier.size(12.dp)
                     )
+                }
+
+                if (hasSpeakableContent) {
+                    Surface(
+                        onClick = onToggleSpeak,
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSpeaking) {
+                            CyanNeon.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        },
+                        border = BorderStroke(
+                            width = 0.5.dp,
+                            color = if (isSpeaking) {
+                                CyanNeon.copy(alpha = 0.5f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSpeaking) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isSpeaking) "Stop reading aloud" else "Listen to response",
+                                tint = if (isSpeaking) CyanNeon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (isSpeaking) "Stop" else "Listen",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isSpeaking) CyanNeon else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (isSpeaking) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
+                    }
                 }
 
                 TelemetryPill(

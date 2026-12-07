@@ -48,6 +48,11 @@ class AppPreferences(private val context: Context) {
         val KEY_RESPONSE_LENGTH = stringPreferencesKey("response_length")
         val KEY_DARK_THEME = booleanPreferencesKey("is_dark_theme")
         val KEY_SHOW_THINKING = booleanPreferencesKey("show_thinking")
+        val KEY_AUTO_READ_RESPONSES = booleanPreferencesKey("auto_read_responses")
+        val KEY_SPEECH_SPEED = floatPreferencesKey("speech_speed")
+        val KEY_SUPERTONIC_SPEAKER_ID = intPreferencesKey("supertonic_speaker_id")
+
+        const val DEFAULT_SUPERTONIC_SPEAKER_ID = 0
     }
 
     val activeModelId: Flow<String?> = context.dataStore.data.map { it[KEY_ACTIVE_MODEL_ID] }
@@ -88,6 +93,13 @@ class AppPreferences(private val context: Context) {
 
     val isDarkTheme: Flow<Boolean?> = context.dataStore.data.map { it[KEY_DARK_THEME] }
     val showThinking: Flow<Boolean> = context.dataStore.data.map { it[KEY_SHOW_THINKING] ?: true }
+    val autoReadResponses: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTO_READ_RESPONSES] ?: false }
+    val speechSpeed: Flow<Float> = context.dataStore.data.map {
+        (it[KEY_SPEECH_SPEED] ?: 1.0f).coerceIn(0.75f, 1.50f)
+    }
+    val supertonicSpeakerId: Flow<Int> = context.dataStore.data.map {
+        it[KEY_SUPERTONIC_SPEAKER_ID] ?: DEFAULT_SUPERTONIC_SPEAKER_ID
+    }
 
     suspend fun setActiveModel(modelId: String, name: String, localPath: String) {
         context.dataStore.edit { prefs ->
@@ -138,6 +150,24 @@ class AppPreferences(private val context: Context) {
     suspend fun setShowThinking(show: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SHOW_THINKING] = show
+        }
+    }
+
+    suspend fun setAutoReadResponses(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_READ_RESPONSES] = enabled
+        }
+    }
+
+    suspend fun setSpeechSpeed(speed: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SPEECH_SPEED] = speed.coerceIn(0.75f, 1.50f)
+        }
+    }
+
+    suspend fun setSupertonicSpeakerId(speakerId: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SUPERTONIC_SPEAKER_ID] = speakerId
         }
     }
 }

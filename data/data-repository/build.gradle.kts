@@ -29,6 +29,13 @@ dependencies {
     implementation(project(":data:data-datastore"))
     implementation(project(":data:data-network"))
     implementation(project(":domain:domain-inference"))
+    implementation(libs.sherpa.onnx) {
+        artifact {
+            extension = "aar"
+            type = "aar"
+        }
+    }
+    implementation(libs.commons.compress)
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

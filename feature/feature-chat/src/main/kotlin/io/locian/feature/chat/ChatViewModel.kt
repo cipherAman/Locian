@@ -24,8 +24,11 @@ import io.locian.core.model.ChatRole
 import io.locian.core.model.InferenceConfig
 import io.locian.core.model.ResponseLength
 import io.locian.core.model.RetrievedContext
+import io.locian.core.model.VoicePackState
 import io.locian.data.datastore.AppPreferences
 import io.locian.domain.inference.repository.InferenceRequest
+import io.locian.domain.inference.repository.SpeechController
+import io.locian.domain.inference.repository.VoiceRepository
 import io.locian.domain.inference.usecases.LoadModelUseCase
 import io.locian.domain.inference.usecases.ManageConversationUseCase
 import io.locian.domain.inference.usecases.StreamChatResponseUseCase
@@ -55,6 +58,8 @@ data class ChatUiState(
     val isModelLoaded: Boolean = false,
     val isWarmingUpModel: Boolean = false,
     val showThinking: Boolean = true,
+    val speakingMessageId: String? = null,
+    val autoReadResponses: Boolean = false,
     val responseLength: ResponseLength = ResponseLength.BALANCED,
     val memoryCount: Int = 0,
     val usedRetrievedContext: Boolean = false,
@@ -69,7 +74,9 @@ class ChatViewModel @Inject constructor(
     private val streamChatResponseUseCase: StreamChatResponseUseCase,
     private val loadModelUseCase: LoadModelUseCase,
     private val manageConversationUseCase: ManageConversationUseCase,
-    private val appPreferences: AppPreferences
+    private val appPreferences: AppPreferences,
+    private val speechController: SpeechController,
+    private val voiceRepository: VoiceRepository
 ) : ViewModel() {
 
     companion object {
@@ -88,6 +95,7 @@ class ChatViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
+    private var stoppedByUser = false
     private var streamJob: Job? = null
     private var messagesJob: Job? = null
     private var memoriesJob: Job? = null
@@ -108,6 +116,28 @@ class ChatViewModel @Inject constructor(
 
         appPreferences.showThinking.onEach { show ->
             _uiState.update { it.copy(showThinking = show) }
+        }.launchIn(viewModelScope)
+
+        appPreferences.autoReadResponses.onEach { autoRead ->
+            _uiState.update { it.copy(autoReadResponses = autoRead) }
+        }.launchIn(viewModelScope)
+
+        speechController.state.onEach { speech ->
+            _uiState.update {
+                it.copy(
+                    speakingMessageId = speech.activeMessageId,
+                    errorMessage = speech.errorMessage ?: it.errorMessage
+                )
+            }
+            if (speech.errorMessage != null) {
+                speechController.clearError()
+            }
+        }.launchIn(viewModelScope)
+
+        voiceRepository.voicePackState.onEach { packState ->
+            if (packState is VoicePackState.Installed) {
+                speechController.warmUp()
+            }
         }.launchIn(viewModelScope)
 
         appPreferences.inferenceConfig.onEach { conf ->
@@ -143,6 +173,7 @@ class ChatViewModel @Inject constructor(
 
     fun setConversation(id: Long) {
         stopGeneration()
+        speechController.stop()
         messagesJob?.cancel()
         memoriesJob?.cancel()
 
@@ -196,6 +227,7 @@ class ChatViewModel @Inject constructor(
 
     fun startNewConversation() {
         stopGeneration()
+        speechController.stop()
         streamChatResponseUseCase.clearSession()
 
         messagesJob?.cancel()
@@ -236,6 +268,8 @@ class ChatViewModel @Inject constructor(
     fun sendMessage(prompt: String) {
         val trimmed = prompt.trim()
         if (trimmed.isEmpty() || _uiState.value.isGenerating) return
+        speechController.stop()
+        stoppedByUser = false
 
         viewModelScope.launch {
             warmupJob?.join()
@@ -385,7 +419,7 @@ class ChatViewModel @Inject constructor(
                 }
                 .launchIn(viewModelScope)
 
-            streamJob?.invokeOnCompletion {
+            streamJob?.invokeOnCompletion { cause ->
                 val fullResponse = accumulated.toString()
                 val (speed, ttft, _) = streamChatResponseUseCase.getTelemetry()
 
@@ -400,16 +434,19 @@ class ChatViewModel @Inject constructor(
                 }
 
                 if (fullResponse.isNotBlank()) {
+                    val assistantMsg = ChatMessage(
+                        conversationId = activeConvId,
+                        role = ChatRole.ASSISTANT,
+                        content = fullResponse,
+                        tokensPerSecond = speed,
+                        timeToFirstTokenMs = ttft,
+                        totalTokens = tokenCount
+                    )
+                    if (cause == null && !stoppedByUser && _uiState.value.autoReadResponses) {
+                        speechController.speak(assistantMsg.id, fullResponse)
+                    }
                     viewModelScope.launch {
                         saveUserJob.join()
-                        val assistantMsg = ChatMessage(
-                            conversationId = activeConvId,
-                            role = ChatRole.ASSISTANT,
-                            content = fullResponse,
-                            tokensPerSecond = speed,
-                            timeToFirstTokenMs = ttft,
-                            totalTokens = tokenCount
-                        )
                         streamChatResponseUseCase.saveMessage(assistantMsg)
                     }
                 }
@@ -418,10 +455,28 @@ class ChatViewModel @Inject constructor(
     }
 
     fun stopGeneration() {
+        stoppedByUser = true
         streamJob?.cancel()
         streamJob = null
         streamChatResponseUseCase.stopGeneration()
         _uiState.update { it.copy(isGenerating = false) }
+    }
+
+    fun toggleSpeakMessage(message: ChatMessage) {
+        speechController.toggleSpeak(message.id, message.content)
+    }
+
+    fun stopSpeaking() {
+        speechController.stop()
+    }
+
+    override fun onCleared() {
+        if (speechController.state.value.activeMessageId != null &&
+            speechController.state.value.activeMessageId != "__voice_sample__"
+        ) {
+            speechController.stop()
+        }
+        super.onCleared()
     }
 
     fun clearError() {

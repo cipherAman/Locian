@@ -100,4 +100,133 @@ object MessageContentParser {
         }
         return parsed.response.ifBlank { content }.trim()
     }
+
+    private val FENCE_LINE_REGEX = Regex("(?m)^\\s*```[a-zA-Z0-9_+-]*\\s*$")
+    private val IMAGE_REGEX = Regex("!\\[([^\\]]*)\\]\\([^)]+\\)")
+    private val LINK_REGEX = Regex("\\[([^\\]]+)\\]\\([^)]+\\)")
+    private val HEADING_REGEX = Regex("(?m)^\\s{0,3}#{1,6}\\s+")
+    private val BLOCKQUOTE_REGEX = Regex("(?m)^\\s{0,3}>\\s?")
+    private val HR_REGEX = Regex("(?m)^\\s*(?:---|\\*\\*\\*|___)\\s*$")
+    private val LIST_BULLET_REGEX = Regex("(?m)^\\s*[-*+]\\s+")
+    private val TABLE_SEP_REGEX = Regex("(?m)^\\s*\\|?(?:\\s*:?-+:?\\s*\\|)+\\s*:?-+:?\\s*\\|?\\s*$")
+    private val INLINE_CODE_REGEX = Regex("`([^`\n]+)`")
+    private val STRIKE_REGEX = Regex("~~([^~\n]+)~~")
+    private val BOLD_ASTERISK_REGEX = Regex("\\*\\*([^*\\n]+)\\*\\*")
+    private val BOLD_UNDERSCORE_REGEX = Regex("(?<!\\w)__([^_\\n]+)__(?!\\w)")
+    private val ITALIC_ASTERISK_REGEX = Regex("(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)")
+    private val ITALIC_UNDERSCORE_REGEX = Regex("(?<!\\w)_([^_\\n]+)_(?!\\w)")
+    private val MULTI_NEWLINE_REGEX = Regex("\\n{3,}")
+
+    /**
+     * Converts raw model output (including optional thinking tags and Markdown formatting)
+     * into clean plain text suitable for Android Text-to-Speech.
+     */
+    fun toSpeakableText(content: String): String {
+        val visible = stripThinkingBlocks(content)
+        if (visible.isBlank()) return ""
+
+        return visible
+            .replace(FENCE_LINE_REGEX, "")
+            .replace(IMAGE_REGEX, "$1")
+            .replace(LINK_REGEX, "$1")
+            .replace(TABLE_SEP_REGEX, "")
+            .replace(HR_REGEX, "")
+            .replace(HEADING_REGEX, "")
+            .replace(BLOCKQUOTE_REGEX, "")
+            .replace(LIST_BULLET_REGEX, "")
+            .replace(INLINE_CODE_REGEX, "$1")
+            .replace(STRIKE_REGEX, "$1")
+            .replace(BOLD_ASTERISK_REGEX, "$1")
+            .replace(BOLD_UNDERSCORE_REGEX, "$1")
+            .replace(ITALIC_ASTERISK_REGEX, "$1")
+            .replace(ITALIC_UNDERSCORE_REGEX, "$1")
+            .replace("|", ", ")
+            .replace(MULTI_NEWLINE_REGEX, "\n\n")
+            .lines()
+            .joinToString("\n") { it.trim() }
+            .trim()
+    }
+
+    /**
+     * Splits text into chunks below Android TextToSpeech's 4000-character input limit,
+     * preferring sentence and word boundaries.
+     */
+    fun splitTextForSpeech(text: String, maxChunkLength: Int = 3500): List<String> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.length <= maxChunkLength || maxChunkLength <= 0) return listOf(trimmed)
+
+        val chunks = mutableListOf<String>()
+        var start = 0
+        while (start < trimmed.length) {
+            val remaining = trimmed.length - start
+            if (remaining <= maxChunkLength) {
+                val tail = trimmed.substring(start).trim()
+                if (tail.isNotEmpty()) chunks.add(tail)
+                break
+            }
+
+            val windowEnd = start + maxChunkLength
+            val splitAt = findSpeechSplitIndex(trimmed, start, windowEnd)
+            val piece = trimmed.substring(start, splitAt).trim()
+            if (piece.isNotEmpty()) chunks.add(piece)
+            start = splitAt
+            while (start < trimmed.length && trimmed[start].isWhitespace()) {
+                start++
+            }
+        }
+        return chunks
+    }
+
+    /**
+     * Splits text for low-latency neural TTS playback: a tight opening clause starts speaking
+     * quickly while larger follow-up chunks stream smoothly without unnatural pauses.
+     */
+    fun chunkForFastStreaming(
+        text: String,
+        firstChunkMaxChars: Int = 75,
+        nextChunkMaxChars: Int = 240
+    ): List<String> {
+        val trimmed = text.replace(Regex("\\s+"), " ").trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.length <= firstChunkMaxChars) return listOf(trimmed)
+
+        val chunks = mutableListOf<String>()
+        var cursor = 0
+        var isFirst = true
+
+        while (cursor < trimmed.length) {
+            val limit = if (isFirst) firstChunkMaxChars else nextChunkMaxChars
+            if (trimmed.length - cursor <= limit) {
+                chunks.add(trimmed.substring(cursor).trim())
+                break
+            }
+            val splitAt = findSpeechSplitIndex(trimmed, cursor, cursor + limit)
+            val piece = trimmed.substring(cursor, splitAt).trim()
+            if (piece.isNotEmpty()) {
+                chunks.add(piece)
+                isFirst = false
+            }
+            cursor = splitAt
+            while (cursor < trimmed.length && trimmed[cursor].isWhitespace()) {
+                cursor++
+            }
+        }
+        return chunks
+    }
+
+    private fun findSpeechSplitIndex(text: String, start: Int, maxEnd: Int): Int {
+        val minBoundary = start + ((maxEnd - start) / 2)
+        for (i in (maxEnd - 1) downTo minBoundary) {
+            val ch = text[i]
+            if ((ch == '.' || ch == '!' || ch == '?') && i + 1 < text.length && text[i + 1].isWhitespace()) {
+                return i + 1
+            }
+        }
+        val newlineIdx = text.lastIndexOf('\n', maxEnd - 1)
+        if (newlineIdx >= minBoundary) return newlineIdx + 1
+        val spaceIdx = text.lastIndexOf(' ', maxEnd - 1)
+        if (spaceIdx > start) return spaceIdx
+        return maxEnd
+    }
 }

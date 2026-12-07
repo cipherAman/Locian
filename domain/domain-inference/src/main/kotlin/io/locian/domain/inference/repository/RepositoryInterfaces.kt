@@ -23,9 +23,13 @@ import io.locian.core.model.DownloadProgress
 import io.locian.core.model.InferenceConfig
 import io.locian.core.model.ModelBenchmarkMetrics
 import io.locian.core.model.ModelInfo
+import io.locian.core.model.NeuralVoice
 import io.locian.core.model.ResponseLength
 import io.locian.core.model.RetrievedContext
+import io.locian.core.model.SpeechPlaybackState
+import io.locian.core.model.VoicePackState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 data class InferenceRequest(
@@ -94,4 +98,31 @@ interface ModelRepository {
     fun downloadModel(model: ModelInfo, destinationDir: File): Flow<DownloadProgress>
     suspend fun deleteModel(modelId: String, localPath: String): Boolean
     suspend fun registerLocalModel(file: File): AppResult<ModelInfo>
+}
+
+interface VoiceRepository {
+    val voicePackState: StateFlow<VoicePackState>
+    val availableVoices: List<NeuralVoice>
+    val packTotalBytes: Long
+
+    fun refreshPackStatus()
+    fun startDownloadVoicePack()
+    fun cancelDownload()
+    suspend fun deleteVoicePack(): Boolean
+    fun getVoicePackDirectory(): File
+    fun isVoicePackReady(): Boolean
+    fun findVoiceById(speakerId: Int): NeuralVoice
+}
+
+interface SpeechController {
+    val state: StateFlow<SpeechPlaybackState>
+
+    fun warmUp()
+    fun speak(messageId: String, rawMarkdownText: String)
+    fun speakSample(speakerId: Int? = null, speedOverride: Float? = null)
+    fun toggleSpeak(messageId: String, rawMarkdownText: String)
+    fun cycleSpeed(): Float
+    fun setSpeed(speed: Float)
+    fun stop()
+    fun clearError()
 }

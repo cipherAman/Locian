@@ -36,9 +36,13 @@ import io.locian.data.repository.DatabaseTransactionRunner
 import io.locian.data.repository.InferenceRepositoryImpl
 import io.locian.data.repository.ModelRepositoryImpl
 import io.locian.data.repository.RoomTransactionRunner
+import io.locian.data.repository.SupertonicSpeechControllerImpl
+import io.locian.data.repository.SupertonicVoiceRepositoryImpl
 import io.locian.domain.inference.repository.ChatRepository
 import io.locian.domain.inference.repository.InferenceRepository
 import io.locian.domain.inference.repository.ModelRepository
+import io.locian.domain.inference.repository.SpeechController
+import io.locian.domain.inference.repository.VoiceRepository
 import io.locian.inference.InferenceEngine
 import javax.inject.Singleton
 
@@ -57,6 +61,14 @@ abstract class RepositoryBindsModule {
     @Binds
     @Singleton
     abstract fun bindModelRepository(impl: ModelRepositoryImpl): ModelRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindVoiceRepository(impl: SupertonicVoiceRepositoryImpl): VoiceRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSpeechController(impl: SupertonicSpeechControllerImpl): SpeechController
 
     @Binds
     @Singleton
