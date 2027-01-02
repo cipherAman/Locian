@@ -15,21 +15,22 @@
 
 package io.locian.inference
 
-import android.os.Build
 import android.util.Log
 import io.locian.core.common.MessageContentParser
 import io.locian.core.model.ChatMessage
 import io.locian.core.model.ChatRole
 import io.locian.core.model.InferenceConfig
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.io.File
 import java.io.FileNotFoundException
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
 
 class InferenceEngine(private val nativeLibDir: String? = null) {
@@ -84,17 +85,23 @@ class InferenceEngine(private val nativeLibDir: String? = null) {
     private val nativeLock = Any()
     @Volatile
     private var nativeHandle: Long = 0L
-    @Volatile
-    private var syncedConversationId: Long? = null
-    private val isInterrupted = AtomicBoolean(false)
-    private val isGenerating = AtomicBoolean(false)
+    private data class Session(val conversationId: Long?, val replyId: String?)
+    private var session: Session? = null
+
+    data class CompletionStats(val tokensPerSecond: Float, val timeToFirstTokenMs: Long, val sampledTokens: Int)
+    @Volatile var lastCompletion = CompletionStats(0f, 0L, 0)
+        private set
+
+    // Decode holds nativeLock. Stop must remain callable during a long prefill, so the
+    // interrupt handle is published and detached separately before freeing the model.
+    private val stopLock = Any()
+    @Volatile private var generation: Any? = null
+    private val _loadedPath = MutableStateFlow<String?>(null)
+    val loadedPath = _loadedPath.asStateFlow()
+    private var loadedConfig: InferenceConfig? = null
 
     val isModelLoaded: Boolean
         get() = nativeHandle != 0L
-
-    fun isSessionSyncedFor(conversationId: Long?): Boolean {
-        return nativeHandle != 0L && conversationId != null && syncedConversationId == conversationId
-    }
 
     fun loadModel(modelPath: String, config: InferenceConfig = InferenceConfig()): Boolean {
         val file = File(modelPath)
@@ -102,15 +109,12 @@ class InferenceEngine(private val nativeLibDir: String? = null) {
             throw FileNotFoundException("Model file does not exist at $modelPath")
         }
 
-        stopGeneration()
         ensureBackendsInitialized()
         synchronized(nativeLock) {
-            syncedConversationId = null
-            if (nativeHandle != 0L) {
-                close(nativeHandle)
-                nativeHandle = 0L
-            }
-
+            // System prompt and response style are supplied per request.
+            val loadConfig = config.copy(systemPrompt = "", responseLength = io.locian.core.model.ResponseLength.BALANCED)
+            if (_loadedPath.value == modelPath && loadedConfig == loadConfig) return true
+            releaseLocked()
             nativeHandle = loadModel(
                 modelPath = modelPath,
                 minP = config.minP,
@@ -127,68 +131,32 @@ class InferenceEngine(private val nativeLibDir: String? = null) {
                 useMlock = config.useMlock
             )
 
+            if (nativeHandle != 0L) {
+                loadedConfig = loadConfig
+                _loadedPath.value = modelPath
+            }
             return nativeHandle != 0L
         }
     }
 
-    fun addChatMessage(message: String, role: String) {
-        synchronized(nativeLock) {
-            if (nativeHandle != 0L) {
-                addChatMessage(nativeHandle, message, role)
-            }
-        }
-    }
+    // Hydrate under the same lock as startCompletion so a delayed selection cannot change
+    // the active prompt. Only reuse KV state if its last reply actually reached the database.
+    private fun prepareHistory(handle: Long, conversationId: Long?, history: List<ChatMessage>) {
+        val previous = session
+        val reusable = previous?.replyId != null && previous.conversationId == conversationId &&
+            previous.replyId == history.lastOrNull()?.id
+        session = Session(conversationId, null)
+        if (reusable || (previous == null && history.isEmpty())) return
 
-    fun clearMessages() {
-        stopGeneration()
-        ensureBackendsInitialized()
-        synchronized(nativeLock) {
-            syncedConversationId = null
-            if (nativeHandle != 0L) {
-                clearMessages(nativeHandle)
+        clearMessages(handle)
+        for (message in history) {
+            val content = if (message.role == ChatRole.ASSISTANT) {
+                MessageContentParser.stripThinkingBlocks(message.content)
+            } else {
+                message.content
             }
+            if (content.isNotBlank()) addChatMessage(handle, content, message.role.name.lowercase())
         }
-    }
-
-    /**
-     * Hydrates native LLM session state from persisted conversation history.
-     * Strips <think> blocks from assistant turns so KV context stays compact and fast.
-     */
-    fun syncConversationContext(
-        conversationId: Long?,
-        systemPrompt: String?,
-        history: List<ChatMessage>
-    ) {
-        stopGeneration()
-        ensureBackendsInitialized()
-        synchronized(nativeLock) {
-            val handle = nativeHandle
-            if (handle == 0L) return
-            clearMessages(handle)
-            if (systemPrompt != null) {
-                setSystemPrompt(handle, systemPrompt)
-            }
-            for (msg in history) {
-                val roleStr = when (msg.role) {
-                    ChatRole.USER -> "user"
-                    ChatRole.ASSISTANT -> "assistant"
-                    ChatRole.SYSTEM -> "system"
-                }
-                val content = if (msg.role == ChatRole.ASSISTANT) {
-                    MessageContentParser.stripThinkingBlocks(msg.content)
-                } else {
-                    msg.content
-                }
-                if (content.isNotBlank()) {
-                    addChatMessage(handle, content, roleStr)
-                }
-            }
-            syncedConversationId = conversationId
-        }
-    }
-
-    fun markSessionConversation(conversationId: Long?) {
-        syncedConversationId = conversationId
     }
 
     fun generate(
@@ -197,59 +165,56 @@ class InferenceEngine(private val nativeLibDir: String? = null) {
         systemPromptOverride: String? = null,
         maxNewTokens: Int = -1,
         maxThinkingTokens: Int = 256,
-        enableThinking: Boolean = true
-    ): Flow<String> = callbackFlow {
-        val handle = nativeHandle
-        check(handle != 0L) { "Model is not loaded" }
-        check(!isGenerating.getAndSet(true)) { "Generation is already in progress" }
-        isInterrupted.set(false)
-
+        enableThinking: Boolean = true,
+        conversationId: Long? = null,
+        modelPath: String? = null,
+        history: List<ChatMessage> = emptyList(),
+        replyId: String? = null
+    ): Flow<String> = flow {
+        val ticket = Any()
+        val context = currentCoroutineContext()
         try {
-            synchronized(nativeLock) {
-                val activeHandle = nativeHandle
-                check(activeHandle != 0L) { "Model is not loaded" }
-                startCompletionWithOptions(
-                    modelPtr = activeHandle,
-                    prompt = prompt,
-                    contextBlock = contextBlock.ifBlank { null },
-                    systemPromptOverride = systemPromptOverride,
-                    maxNewTokens = maxNewTokens,
-                    maxThinkingTokens = maxThinkingTokens,
-                    enableThinking = enableThinking
-                )
-            }
-
-            while (true) {
-                val activeHandle = nativeHandle
-                if (activeHandle == 0L) break
-                val piece = synchronized(nativeLock) {
-                    if (nativeHandle == 0L) "[EOG]" else completionLoop(nativeHandle)
-                }
-                if (piece == null || piece == "[EOG]") {
-                    break
-                }
-                if (piece.isNotEmpty()) {
-                    trySend(piece)
-                }
-                if (isInterrupted.get()) {
-                    // Run one last completionLoop so native _finishCompletion() flushes partial reply into _messages
-                    synchronized(nativeLock) {
-                        if (nativeHandle != 0L) {
-                            completionLoop(nativeHandle)
-                        }
+            val handle = nativeStep {
+                synchronized(nativeLock) {
+                    context.ensureActive()
+                    val handle = nativeHandle
+                    check(handle != 0L) { "Model is not loaded" }
+                    check(modelPath == null || modelPath == _loadedPath.value) { "Selected model changed" }
+                    require(history.all { it.conversationId == conversationId }) { "Chat history changed" }
+                    synchronized(stopLock) {
+                        check(generation == null) { "Generation is already in progress" }
+                        generation = ticket
                     }
-                    break
+                    prepareHistory(handle, conversationId, history)
+                    context.ensureActive()
+                    check(generation === ticket) { "Generation interrupted" }
+                    startCompletionWithOptions(
+                        handle, prompt, contextBlock.ifBlank { null }, systemPromptOverride,
+                        maxNewTokens, maxThinkingTokens, enableThinking
+                    )
+                    handle
                 }
             }
-        } catch (e: Throwable) {
-            close(e)
+            emitCompletion {
+                synchronized(nativeLock) {
+                    check(generation === ticket) { "Generation interrupted" }
+                    val piece = completionLoop(handle)
+                    check(generation === ticket) { "Generation interrupted" }
+                    if (piece == "[EOG]") {
+                        lastCompletion = CompletionStats(
+                            getResponseGenerationSpeed(handle),
+                            (getTimeToFirstToken(handle) * 1000).toLong(),
+                            getSampledTokens(handle)
+                        )
+                        session = Session(conversationId, replyId)
+                    }
+                    piece
+                }
+            }
         } finally {
-            isGenerating.set(false)
-            channel.close()
-        }
-
-        awaitClose {
-            stopGeneration()
+            synchronized(stopLock) {
+                if (generation === ticket) generation = null
+            }
         }
     }.flowOn(Dispatchers.IO)
 
@@ -265,38 +230,36 @@ class InferenceEngine(private val nativeLibDir: String? = null) {
     }
 
     fun stopGeneration() {
-        isInterrupted.set(true)
-        val handle = nativeHandle
-        if (handle != 0L) {
-            stopCompletion(handle)
+        synchronized(stopLock) {
+            if (generation != null) {
+                generation = null
+                stopCompletion(nativeHandle)
+            }
         }
     }
 
-    fun getResponseGenerationSpeed(): Float {
-        val handle = nativeHandle
-        return if (handle != 0L) getResponseGenerationSpeed(handle) else 0f
+    fun getResponseGenerationSpeed(): Float = synchronized(nativeLock) {
+        if (nativeHandle != 0L) getResponseGenerationSpeed(nativeHandle) else 0f
     }
 
-    fun getTimeToFirstToken(): Float {
-        val handle = nativeHandle
-        return if (handle != 0L) getTimeToFirstToken(handle) else 0f
-    }
-
-    fun getContextSizeUsed(): Int {
-        val handle = nativeHandle
-        return if (handle != 0L) getContextSizeUsed(handle) else 0
+    fun getTimeToFirstToken(): Float = synchronized(nativeLock) {
+        if (nativeHandle != 0L) getTimeToFirstToken(nativeHandle) else 0f
     }
 
     fun close() {
         stopGeneration()
-        ensureBackendsInitialized()
-        synchronized(nativeLock) {
-            syncedConversationId = null
-            if (nativeHandle != 0L) {
-                close(nativeHandle)
-                nativeHandle = 0L
-            }
+        synchronized(nativeLock) { releaseLocked() }
+    }
+
+    private fun releaseLocked() {
+        val oldHandle = synchronized(stopLock) {
+            generation = null
+            session = null
+            _loadedPath.value = null
+            loadedConfig = null
+            nativeHandle.also { nativeHandle = 0L }
         }
+        if (oldHandle != 0L) close(oldHandle)
     }
 
     // Native methods
@@ -320,7 +283,6 @@ class InferenceEngine(private val nativeLibDir: String? = null) {
 
     private external fun addChatMessage(modelPtr: Long, message: String, role: String)
     private external fun clearMessages(modelPtr: Long)
-    private external fun setSystemPrompt(modelPtr: Long, systemPrompt: String?)
     private external fun startCompletion(modelPtr: Long, prompt: String): Boolean
     private external fun startCompletionWithOptions(
         modelPtr: Long,
@@ -335,6 +297,28 @@ class InferenceEngine(private val nativeLibDir: String? = null) {
     private external fun stopCompletion(modelPtr: Long)
     private external fun getResponseGenerationSpeed(modelPtr: Long): Float
     private external fun getTimeToFirstToken(modelPtr: Long): Float
-    private external fun getContextSizeUsed(modelPtr: Long): Int
+    private external fun getSampledTokens(modelPtr: Long): Int
     private external fun close(modelPtr: Long)
+}
+
+// Stop can invalidate a ticket or abort JNI just as the producer is cancelled.
+// An interrupted native call must not turn cancellation into a parent job failure.
+private suspend inline fun <T> nativeStep(block: () -> T): T {
+    val context = currentCoroutineContext()
+    context.ensureActive()
+    return try {
+        block()
+    } catch (e: Exception) {
+        context.ensureActive()
+        throw e
+    }
+}
+
+// Always suspend outside nativeLock. A slow UI must never drop pieces from saved history.
+internal suspend fun FlowCollector<String>.emitCompletion(next: () -> String?) {
+    while (true) {
+        val piece = nativeStep { next() ?: error("Native generation failed") }
+        if (piece == "[EOG]") return
+        if (piece.isNotEmpty()) emit(piece)
+    }
 }

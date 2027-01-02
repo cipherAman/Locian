@@ -121,10 +121,10 @@ Java_io_locian_inference_InferenceEngine_getTimeToFirstToken(
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_io_locian_inference_InferenceEngine_getContextSizeUsed(
+Java_io_locian_inference_InferenceEngine_getSampledTokens(
     JNIEnv* env, jobject thiz, jlong modelPtr) {
     auto* llmInference = reinterpret_cast<LLMInference*>(modelPtr);
-    return llmInference ? llmInference->getContextSizeUsed() : 0;
+    return llmInference ? llmInference->getSampledTokens() : 0;
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -530,13 +530,27 @@ fun CuratedModelCard(
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Download")
+                        Text(
+                            when (downloadProgress?.status) {
+                                DownloadStatus.PAUSED -> "Resume"
+                                DownloadStatus.FAILED -> "Retry"
+                                else -> "Download"
+                            }
+                        )
                     }
                 }
             }
 
+            if (!isDownloaded && downloadProgress?.status == DownloadStatus.FAILED) {
+                Text(
+                    text = downloadProgress.errorMessage ?: "Download failed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
             // Download progress bar
-            if (isDownloading && downloadProgress != null) {
+            if (isDownloading) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Column {
                     Row(

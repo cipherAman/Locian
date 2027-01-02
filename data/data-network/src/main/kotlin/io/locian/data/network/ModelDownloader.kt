@@ -17,22 +17,31 @@ package io.locian.data.network
 
 import io.locian.core.model.DownloadProgress
 import io.locian.core.model.DownloadStatus
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
-import java.io.InputStream
-import java.io.RandomAccessFile
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.coroutineContext
 
 class ModelDownloader(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -40,199 +49,142 @@ class ModelDownloader(
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 ) {
+    // Both the foreground service and the voice installer can be restarted during cancellation.
+    private val writers = ConcurrentHashMap<File, Mutex>()
 
     fun downloadModel(
         modelId: String,
         downloadUrl: String,
         destinationFile: File,
-        expectedSha256: String? = null
+        expectedSha256: String,
+        expectedBytes: Long
     ): Flow<DownloadProgress> = flow {
-        var downloadedBytes = 0L
-        val tempFile = File(destinationFile.parentFile, "${destinationFile.name}.download")
-
-        if (tempFile.exists()) {
-            downloadedBytes = tempFile.length()
+        require(expectedBytes > 0 && expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) {
+            "Missing or invalid download verification details."
         }
+        destinationFile.parentFile?.mkdirs()
+        writers.getOrPut(destinationFile) { Mutex() }.withLock {
+            val temp = File(destinationFile.parentFile, "${destinationFile.name}.download")
+            if (temp.length() > expectedBytes) discard(temp)
 
-        emit(
-            DownloadProgress(
-                modelId = modelId,
-                downloadedBytes = downloadedBytes,
-                status = DownloadStatus.DOWNLOADING
-            )
-        )
-
-        val requestBuilder = Request.Builder().url(downloadUrl)
-        if (downloadedBytes > 0) {
-            requestBuilder.addHeader("Range", "bytes=$downloadedBytes-")
-        }
-
-        val call = client.newCall(requestBuilder.build())
-        val cancelRegistration = coroutineContext[Job]?.invokeOnCompletion { cause ->
-            if (cause != null) call.cancel()
-        }
-
-        var fileStream: RandomAccessFile? = null
-        var inputStream: InputStream? = null
-
-        try {
-            call.execute().use { response ->
-                if (!response.isSuccessful && response.code != 206) {
-                    emit(
-                        DownloadProgress(
-                            modelId = modelId,
-                            status = DownloadStatus.FAILED,
-                            errorMessage = "Server returned error HTTP ${response.code}"
-                        )
-                    )
-                    return@flow
+            // A cancelled verification leaves a complete temporary file. Verify it locally.
+            val cached = if (temp.length() == expectedBytes) temp else destinationFile
+            if (cached.length() == expectedBytes && verify(modelId, cached, expectedSha256)) {
+                if (cached == temp) install(temp, destinationFile)
+            } else {
+                if (temp.length() == expectedBytes) discard(temp)
+                if (!transfer(modelId, downloadUrl, temp, expectedBytes)) {
+                    discard(temp)
+                    check(transfer(modelId, downloadUrl, temp, expectedBytes)) { "Invalid response range" }
                 }
-
-                val body = response.body
-                if (body == null) {
-                    emit(
-                        DownloadProgress(
-                            modelId = modelId,
-                            status = DownloadStatus.FAILED,
-                            errorMessage = "Empty response body"
-                        )
-                    )
-                    return@flow
+                check(temp.length() == expectedBytes) { "Incomplete download. Retry to resume." }
+                if (!verify(modelId, temp, expectedSha256)) {
+                    discard(temp)
+                    throw IOException("Checksum mismatch. Please retry the download.")
                 }
-
-                val isResume = response.code == 206
-                val contentLength = body.contentLength()
-                val totalBytes = if (isResume && contentLength > 0) {
-                    downloadedBytes + contentLength
-                } else {
-                    contentLength
-                }
-
-                fileStream = RandomAccessFile(tempFile, "rw").apply {
-                    if (isResume) {
-                        seek(downloadedBytes)
-                    } else {
-                        setLength(0)
-                        downloadedBytes = 0L
-                    }
-                }
-
-                inputStream = body.byteStream()
-                val buffer = ByteArray(64 * 1024) // 64 KB buffer
-                var bytesRead: Int
-
-                var lastEmitTime = System.currentTimeMillis()
-                var bytesSinceLastEmit = 0L
-
-                while (inputStream!!.read(buffer).also { bytesRead = it } != -1) {
-                    coroutineContext.ensureActive()
-
-                    fileStream!!.write(buffer, 0, bytesRead)
-                    downloadedBytes += bytesRead
-                    bytesSinceLastEmit += bytesRead
-
-                    val now = System.currentTimeMillis()
-                    if (now - lastEmitTime >= 300) {
-                        val durationSec = (now - lastEmitTime) / 1000.0
-                        val speed = if (durationSec > 0) (bytesSinceLastEmit / durationSec).toLong() else 0L
-                        val progressPercent = if (totalBytes > 0) {
-                            ((downloadedBytes * 100) / totalBytes).toInt()
-                        } else {
-                            0
-                        }
-
-                        emit(
-                            DownloadProgress(
-                                modelId = modelId,
-                                downloadedBytes = downloadedBytes,
-                                totalBytes = totalBytes,
-                                progressPercentage = progressPercent.coerceIn(0, 100),
-                                speedBytesPerSec = speed,
-                                status = DownloadStatus.DOWNLOADING
-                            )
-                        )
-
-                        lastEmitTime = now
-                        bytesSinceLastEmit = 0L
-                    }
-                }
-
-                fileStream?.close()
-                fileStream = null
-                inputStream?.close()
-                inputStream = null
-
-                // Verification phase
-                if (expectedSha256 != null && expectedSha256.isNotBlank()) {
-                    emit(
-                        DownloadProgress(
-                            modelId = modelId,
-                            downloadedBytes = downloadedBytes,
-                            totalBytes = totalBytes,
-                            progressPercentage = 100,
-                            status = DownloadStatus.VERIFYING
-                        )
-                    )
-
-                    val calculatedHash = calculateSha256(tempFile)
-                    if (!calculatedHash.equals(expectedSha256, ignoreCase = true)) {
-                        tempFile.delete()
-                        emit(
-                            DownloadProgress(
-                                modelId = modelId,
-                                status = DownloadStatus.FAILED,
-                                errorMessage = "Checksum mismatch: expected $expectedSha256, got $calculatedHash"
-                            )
-                        )
-                        return@flow
-                    }
-                }
-
-                // Rename temp file to final destination
-                if (destinationFile.exists()) destinationFile.delete()
-                if (!tempFile.renameTo(destinationFile)) {
-                    throw IllegalStateException("Failed to move downloaded file to ${destinationFile.name}")
-                }
-
-                emit(
-                    DownloadProgress(
-                        modelId = modelId,
-                        downloadedBytes = destinationFile.length(),
-                        totalBytes = if (totalBytes > 0) totalBytes else destinationFile.length(),
-                        progressPercentage = 100,
-                        status = DownloadStatus.COMPLETED
-                    )
-                )
+                install(temp, destinationFile)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            emit(
-                DownloadProgress(
-                    modelId = modelId,
-                    downloadedBytes = downloadedBytes,
-                    totalBytes = -1L,
-                    status = DownloadStatus.FAILED,
-                    errorMessage = e.localizedMessage ?: "Download failed"
-                )
-            )
-        } finally {
-            cancelRegistration?.dispose()
-            try { fileStream?.close() } catch (_: Exception) {}
-            try { inputStream?.close() } catch (_: Exception) {}
+            emit(DownloadProgress(modelId, expectedBytes, expectedBytes, 100, status = DownloadStatus.COMPLETED))
         }
+    }.catch { error ->
+        currentCoroutineContext().ensureActive()
+        emit(DownloadProgress(modelId, status = DownloadStatus.FAILED, errorMessage = error.message ?: "Download failed"))
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun calculateSha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(8192)
-            var bytesRead: Int
-            while (input.read(buffer).also { bytesRead = it } != -1) {
-                currentCoroutineContext().ensureActive()
-                digest.update(buffer, 0, bytesRead)
+    // Return false only if the partial file must be discarded before a single fresh request.
+    private suspend fun FlowCollector<DownloadProgress>.transfer(
+        id: String,
+        url: String,
+        temp: File,
+        total: Long
+    ): Boolean = coroutineScope {
+        val offset = temp.length()
+        emit(DownloadProgress(id, offset, total, (offset * 100 / total).toInt(), status = DownloadStatus.DOWNLOADING))
+        val request = Request.Builder().url(url)
+            .header("Accept-Encoding", "identity")
+            .apply { if (offset > 0) header("Range", "bytes=$offset-") }
+            .build()
+        val call = client.newCall(request)
+        // Interrupt execute() and blocking reads as soon as cancellation begins.
+        val transfer = coroutineContext
+        val cancellation = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!transfer.isActive) call.cancel()
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        try {
+            call.execute().use { response ->
+                val append = when (response.code) {
+                    200 -> false
+                    206 -> {
+                        val expected = "bytes $offset-${total - 1}/$total"
+                        if (!response.header("Content-Range").equals(expected, ignoreCase = true)) {
+                            return@coroutineScope false
+                        }
+                        true
+                    }
+                    416 -> return@coroutineScope false
+                    else -> throw IOException("Download failed (HTTP ${response.code})")
+                }
+                val body = response.body ?: throw IOException("Empty response body")
+                var written = if (append) offset else 0L
+                val length = body.contentLength()
+                if (length >= 0 && length != total - written) {
+                    if (append) return@coroutineScope false
+                    throw IOException("Unexpected download size")
+                }
+                val input = body.byteStream()
+                val buffer = ByteArray(64 * 1024)
+                var lastUpdate = System.nanoTime()
+                var previous = written
+                ensureActive()
+                java.io.FileOutputStream(temp, append).use { output ->
+                    while (true) {
+                        val count = input.read(buffer)
+                        ensureActive()
+                        if (count < 0) break
+                        if (count > total - written) throw IOException("Download exceeds expected size")
+                        output.write(buffer, 0, count)
+                        written += count
+                        val now = System.nanoTime()
+                        if (now - lastUpdate >= 300_000_000L) {
+                            val speed = ((written - previous) * 1e9 / (now - lastUpdate)).toLong()
+                            emit(DownloadProgress(id, written, total, (written * 100 / total).toInt(), speed, DownloadStatus.DOWNLOADING))
+                            lastUpdate = now
+                            previous = written
+                        }
+                    }
+                }
+                true
+            }
+        } finally {
+            cancellation.cancel()
+        }
+    }
+
+    private suspend fun FlowCollector<DownloadProgress>.verify(id: String, file: File, hash: String): Boolean {
+        emit(DownloadProgress(id, file.length(), file.length(), 100, status = DownloadStatus.VERIFYING))
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val size = input.read(buffer)
+                if (size < 0) break
+                digest.update(buffer, 0, size)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }.equals(hash, ignoreCase = true)
+    }
+
+    private suspend fun install(temp: File, destination: File) {
+        currentCoroutineContext().ensureActive()
+        Files.move(temp.toPath(), destination.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    }
+
+    private fun discard(file: File) {
+        Files.deleteIfExists(file.toPath())
     }
 }

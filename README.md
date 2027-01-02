@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://cipheraman.github.io/Locian/"><strong>🌐 Live Website & Simulator</strong></a> •
   <a href="https://cipheraman.github.io/Locian/guide.html"><strong>📖 User Guide & Docs</strong></a> •
-  <a href="https://github.com/cipherAman/Locian/releases/latest"><strong>📥 Download APK (v1.1.0)</strong></a> •
+  <a href="https://github.com/cipherAman/Locian/releases/latest"><strong>📥 Download latest APK</strong></a> •
   <a href="#benchmarks"><strong>⚡ Benchmarks</strong></a> •
   <a href="#getting-started"><strong>🚀 Quickstart</strong></a>
 </p>
@@ -32,7 +32,7 @@
 
 ## Overview
 
-**Locian** is a privacy-first, 100% offline local language model (LLM) Android application. It runs quantized **GGUF** models directly on physical device silicon with zero network requests, zero background tracking, and zero subscription costs.
+**Locian** runs quantized **GGUF** language models offline on Android. You can import models from storage or download them from the catalog. Chat requires no account or subscription.
 
 By coupling Google's modern **Jetpack Compose Material 3** stack with the bare-metal performance of **`llama.cpp`** through high-performance Android NDK JNI bindings, Locian delivers responsive streaming token generation across a wide range of devices—from budget 4 GB phones to 16 GB+ flagship hardware.
 
@@ -71,15 +71,16 @@ By coupling Google's modern **Jetpack Compose Material 3** stack with the bare-m
 
 ## Key Features
 
-- 🔒 **100% Offline & Private:** Zero network requests, zero background tracking, zero remote APIs. Prompts, weights, and conversations never leave device flash storage.
+- 🔒 **Offline inference** runs on your device. Locian stores conversations locally. Android backup settings may apply.
+- 🔊 **Read aloud** uses the optional Supertonic pack from GitHub. If Supertonic is unavailable, Locian checks for an installed device voice that reports offline support before passing the answer to Android’s speech engine.
 - ⚡ **Dynamic Hardware Acceleration:** Startup CPU capability detection selects dedicated native binaries compiled for ARM NEON, ARMv8.2 FP16, Dot-Product, and ARMv8.4 i8mm instructions.
 - 🛡️ **Adaptive Memory Guard:** Automated RAM profiling calibrates KV cache allocation and context limits to prevent Android Low-Memory Killer (LMK) process termination.
 - 🧠 **Reasoning Model Support:** Native collapsible `<think>` block folding for reasoning models (DeepSeek R1, Qwen) with automatic token budget safeguards.
-- 📊 **Real-Time Telemetry:** Post-generation telemetry pill displays Decode Speed (`tok/s`), Time to First Token (`TTFT in ms`), and total token output.
+- 📊 **Real-Time Telemetry:** Post-generation telemetry pill displays Decode Speed (`tok/s`), Time to First Token (`TTFT in ms`), and sampled tokens including reasoning. Synthetic tags and stop tokens are excluded.
 - 📦 **In-App Model Catalog:** Curated library of mobile-optimized GGUF models with byte-level HTTP Range resume support and SHA-256 verification.
 - 📂 **Custom GGUF File Sideloading:** Load any `.gguf` file stored on internal storage or SD card via the system file picker.
 - 💬 **Persistent SQLite History:** Clean Room database architecture with multi-conversation support, thread renaming, deletion, and search.
-- 🎛️ **Granular Inference Tuning:** Real-time sliders for Temperature, Top-P, Min-P, Context Window size, CPU Thread allocation, system prompts, and memory mapping (`mmap`).
+- 🎛️ **Inference tuning** lets you adjust sampling, context size, CPU threads, system prompts, and memory mapping (`mmap`).
 
 ---
 
@@ -223,14 +224,14 @@ Locian dynamically links the optimal native binary matching your device's CPU in
 
 ## Inference Parameter Tuning
 
-Configurable in real time via the **Settings** screen:
+Changes to sampling, context size, CPU threads, or memory mapping take effect on the next send. Locian reloads the model when these settings change. Existing conversations keep their saved system prompt.
 
 | Parameter | Valid Range | Default | Recommended | Description |
 |:---|:---:|:---:|:---:|:---|
-| **Temperature** | `0.0 – 2.0` | `0.70` | `0.2` (Code) / `0.7` (Chat) | Sampling randomness. `0.0` produces greedy/deterministic tokens. |
+| **Temperature** | `0.0 – 2.0` | `0.55` | `0.2` (Code) / `0.7` (Chat) | Sampling randomness. `0.0` produces greedy/deterministic tokens. |
 | **Top-P (Nucleus)** | `0.0 – 1.0` | `0.90` | `0.85 – 0.95` | Limits token candidates to the top cumulative probability $P$. |
-| **Min-P** | `0.0 – 1.0` | `0.05` | `0.05` | Prunes tokens below `Min-P * top_token_probability`. Prevents rambling. |
-| **CPU Threads** | `1 – Cores` | `Auto` | `Perf Cores - 1` | Compute threads allocated to `llama.cpp`. Avoids thermal throttling. |
+| **Min-P** | `0.0 – 1.0` | `0.08` | `0.05` | Prunes tokens below `Min-P * top_token_probability`. Prevents rambling. |
+| **CPU Threads** | `1 – Cores` | `4` | `Perf Cores - 1` | Compute threads allocated to `llama.cpp`. Avoids thermal throttling. |
 | **Context Window** | `512 – 8192` | `2048` | `2048` (4GB) / `4096` (8GB+) | Active sequence memory. Larger contexts increase KV cache RAM usage. |
 | **Memory Map (mmap)** | `Boolean` | `Enabled` | `Enabled` | Maps weights from storage into virtual memory, reducing heap usage. |
 

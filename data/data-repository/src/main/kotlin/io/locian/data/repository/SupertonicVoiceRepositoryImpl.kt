@@ -25,9 +25,11 @@ import io.locian.data.network.ModelDownloader
 import io.locian.domain.inference.repository.VoiceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +42,6 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
@@ -156,7 +157,7 @@ class SupertonicVoiceRepositoryImpl @Inject constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var downloadJob: Job? = null
+    @Volatile private var downloadJob: Job? = null
 
     override val availableVoices: List<NeuralVoice> = SUPERTONIC_VOICES
     override val packTotalBytes: Long = SUPERTONIC_ARCHIVE_SIZE_BYTES
@@ -195,32 +196,36 @@ class SupertonicVoiceRepositoryImpl @Inject constructor(
         return SUPERTONIC_VOICES.firstOrNull { it.speakerId == speakerId } ?: SUPERTONIC_VOICES.first()
     }
 
+    @Synchronized
     override fun startDownloadVoicePack() {
         if (downloadJob?.isActive == true) return
         if (isVoicePackReady()) {
             _voicePackState.value = computePackState()
             return
         }
-        downloadJob = launchSupertonicDownload()
+        val previous = downloadJob
+        val next = launchSupertonicDownload(previous)
+        downloadJob = next
+        next.start()
     }
 
+    @Synchronized
     override fun cancelDownload() {
-        downloadJob?.cancel()
-        downloadJob = null
-        File(getVoicePackDirectory(), SUPERTONIC_READY_MARKER).delete()
+        val job = downloadJob?.takeIf { it.isActive } ?: return
+        job.cancel()
         _voicePackState.value = computePackState()
     }
 
     override suspend fun deleteVoicePack(): Boolean = withContext(Dispatchers.IO) {
-        downloadJob?.cancel()
-        downloadJob = null
+        downloadJob?.cancelAndJoin()
         val dir = getVoicePackDirectory()
         val deleted = if (dir.exists()) dir.deleteRecursively() else true
-        _voicePackState.value = VoicePackState.NotInstalled
+        _voicePackState.value = computePackState()
         deleted
     }
 
-    private fun launchSupertonicDownload(): Job = scope.launch {
+    private fun launchSupertonicDownload(previous: Job?): Job = scope.launch(start = CoroutineStart.LAZY) {
+        previous?.join()
         val dir = getVoicePackDirectory()
         dir.mkdirs()
         File(dir, SUPERTONIC_READY_MARKER).delete()
@@ -234,51 +239,47 @@ class SupertonicVoiceRepositoryImpl @Inject constructor(
         )
 
         try {
-            if (!isFileVerified(archiveFile, SUPERTONIC_ARCHIVE_SIZE_BYTES, SUPERTONIC_ARCHIVE_SHA256)) {
-                if (archiveFile.exists()) {
-                    archiveFile.delete()
-                }
-                var succeeded = false
-                var failureMessage: String? = null
+            var succeeded = false
+            var failureMessage: String? = null
 
-                modelDownloader.downloadModel(
-                    modelId = "supertonic-fast-int8",
-                    downloadUrl = SUPERTONIC_ARCHIVE_URL,
-                    destinationFile = archiveFile,
-                    expectedSha256 = SUPERTONIC_ARCHIVE_SHA256
-                ).collect { progress ->
-                    when (progress.status) {
-                        DownloadStatus.DOWNLOADING, DownloadStatus.PAUSED, DownloadStatus.IDLE -> {
-                            val pct = ((progress.downloadedBytes * 85) / SUPERTONIC_ARCHIVE_SIZE_BYTES)
-                                .toInt()
-                                .coerceIn(0, 85)
-                            _voicePackState.value = VoicePackState.Downloading(
-                                progressPercent = pct,
-                                downloadedBytes = progress.downloadedBytes.coerceAtMost(SUPERTONIC_ARCHIVE_SIZE_BYTES),
-                                totalBytes = SUPERTONIC_ARCHIVE_SIZE_BYTES,
-                                currentFileLabel = "Downloading Supertonic Voice (80.8 MB)..."
-                            )
-                        }
-
-                        DownloadStatus.VERIFYING -> {
-                            _voicePackState.value = VoicePackState.Downloading(
-                                progressPercent = 87,
-                                downloadedBytes = SUPERTONIC_ARCHIVE_SIZE_BYTES,
-                                totalBytes = SUPERTONIC_ARCHIVE_SIZE_BYTES,
-                                currentFileLabel = "Verifying Supertonic checksum..."
-                            )
-                        }
-
-                        DownloadStatus.COMPLETED -> succeeded = true
-                        DownloadStatus.FAILED -> failureMessage = progress.errorMessage ?: "Supertonic download failed"
-                        DownloadStatus.CANCELLED -> throw CancellationException("Supertonic download cancelled")
+            modelDownloader.downloadModel(
+                modelId = "supertonic-fast-int8",
+                downloadUrl = SUPERTONIC_ARCHIVE_URL,
+                destinationFile = archiveFile,
+                expectedSha256 = SUPERTONIC_ARCHIVE_SHA256,
+                expectedBytes = SUPERTONIC_ARCHIVE_SIZE_BYTES
+            ).collect { progress ->
+                when (progress.status) {
+                    DownloadStatus.DOWNLOADING, DownloadStatus.PAUSED, DownloadStatus.IDLE -> {
+                        val pct = ((progress.downloadedBytes * 85) / SUPERTONIC_ARCHIVE_SIZE_BYTES)
+                            .toInt()
+                            .coerceIn(0, 85)
+                        _voicePackState.value = VoicePackState.Downloading(
+                            progressPercent = pct,
+                            downloadedBytes = progress.downloadedBytes.coerceAtMost(SUPERTONIC_ARCHIVE_SIZE_BYTES),
+                            totalBytes = SUPERTONIC_ARCHIVE_SIZE_BYTES,
+                            currentFileLabel = "Downloading Supertonic Voice (80.8 MB)..."
+                        )
                     }
-                }
 
-                if (!succeeded || !archiveFile.exists() || archiveFile.length() != SUPERTONIC_ARCHIVE_SIZE_BYTES) {
-                    archiveFile.delete()
-                    throw IllegalStateException(failureMessage ?: "Supertonic archive verification failed")
+                    DownloadStatus.VERIFYING -> {
+                        _voicePackState.value = VoicePackState.Downloading(
+                            progressPercent = 87,
+                            downloadedBytes = SUPERTONIC_ARCHIVE_SIZE_BYTES,
+                            totalBytes = SUPERTONIC_ARCHIVE_SIZE_BYTES,
+                            currentFileLabel = "Verifying Supertonic checksum..."
+                        )
+                    }
+
+                    DownloadStatus.COMPLETED -> succeeded = true
+                    DownloadStatus.FAILED -> failureMessage = progress.errorMessage ?: "Supertonic download failed"
+                    DownloadStatus.CANCELLED -> throw CancellationException("Supertonic download cancelled")
                 }
+            }
+
+            if (!succeeded || !archiveFile.exists() || archiveFile.length() != SUPERTONIC_ARCHIVE_SIZE_BYTES) {
+                archiveFile.delete()
+                throw IllegalStateException(failureMessage ?: "Supertonic archive verification failed")
             }
 
             _voicePackState.value = VoicePackState.Downloading(
@@ -289,17 +290,16 @@ class SupertonicVoiceRepositoryImpl @Inject constructor(
             )
 
             unpackSupertonicArchive(archiveFile, dir)
+            ensureActive()
             archiveFile.delete()
             File(dir, SUPERTONIC_READY_MARKER).writeText("1")
             _voicePackState.value = VoicePackState.Installed(SUPERTONIC_INSTALLED_BYTES)
         } catch (_: CancellationException) {
             File(dir, SUPERTONIC_READY_MARKER).delete()
-            _voicePackState.value = computePackState()
+            if (downloadJob === coroutineContext[Job]) _voicePackState.value = computePackState()
         } catch (e: Exception) {
             File(dir, SUPERTONIC_READY_MARKER).delete()
             _voicePackState.value = VoicePackState.Failed(e.message ?: "Supertonic voice setup failed")
-        } finally {
-            downloadJob = null
         }
     }
 
@@ -362,23 +362,5 @@ class SupertonicVoiceRepositoryImpl @Inject constructor(
         } else {
             VoicePackState.NotInstalled
         }
-    }
-
-    private fun isFileVerified(file: File, expectedSize: Long, expectedSha256: String): Boolean {
-        if (!file.exists() || file.length() != expectedSize) return false
-        return computeSha256(file).equals(expectedSha256, ignoreCase = true)
-    }
-
-    private fun computeSha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(64 * 1024)
-        FileInputStream(file).use { input ->
-            while (true) {
-                val read = input.read(buffer)
-                if (read <= 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

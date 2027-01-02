@@ -32,6 +32,7 @@ import io.locian.data.database.entities.MessageEntity
 import io.locian.data.repository.context.ContextAnalyzer
 import io.locian.data.repository.context.ContextRetriever
 import io.locian.domain.inference.repository.ChatRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -149,82 +150,100 @@ class ChatRepositoryImpl @Inject constructor(
 
     override suspend fun saveMessage(message: ChatMessage) {
         withContext(Dispatchers.IO) {
-            try {
-                transactionRunner.runInTransaction {
-                    val conv = conversationDao.getConversationById(message.conversationId)
-                        ?: return@runInTransaction
-
-                    val now = System.currentTimeMillis()
-                    messageDao.insertMessage(MessageEntity.fromDomain(message))
-
-                    // Extract and merge structured context memories from this message
-                    val candidates = ContextAnalyzer.extractMemories(message)
-                    if (candidates.isNotEmpty()) {
-                        val existing = contextMemoryDao
-                            .getMemoriesForConversation(conv.id, limit = 40)
-                            .map { it.toDomain() }
-                        val (toUpdate, toInsert) = ContextAnalyzer.mergeMemories(
-                            existing = existing,
-                            candidates = candidates,
-                            conversationId = conv.id,
-                            nowMs = now
-                        )
-                        for (updated in toUpdate) {
-                            contextMemoryDao.updateMemory(ContextMemoryEntity.fromDomain(updated))
-                        }
-                        if (toInsert.isNotEmpty()) {
-                            contextMemoryDao.insertMemories(toInsert.map { ContextMemoryEntity.fromDomain(it) })
-                            contextMemoryDao.trimConversationMemories(conv.id, MAX_MEMORIES_PER_CONVERSATION)
-                        }
-                    }
-
-                    // Update rolling conversation summary & topic tags for fast future context retrieval
-                    val totalCount = messageDao.getMessageCountSync(conv.id)
-                    val recentWindow = messageDao
-                        .getRecentMessagesSync(conv.id, SUMMARY_FETCH_WINDOW)
-                        .map { it.toDomain() }
-                    val topicTags = ContextAnalyzer.extractTopicTags(recentWindow, maxTags = 6)
-
-                    val updatedSummary = if (totalCount > ACTIVE_WINDOW_MESSAGES && recentWindow.size > ACTIVE_WINDOW_MESSAGES) {
-                        val evictedTurns = recentWindow.dropLast(ACTIVE_WINDOW_MESSAGES)
-                        val anchorTurns = if (totalCount > SUMMARY_FETCH_WINDOW) {
-                            messageDao.getOlderMessagesSync(
-                                conversationId = conv.id,
-                                beforeTimestamp = recentWindow.first().timestamp,
-                                limit = 2
-                            ).map { it.toDomain() }
-                        } else {
-                            emptyList()
-                        }
-                        ContextAnalyzer.buildRollingSummary(anchorTurns + evictedTurns, topicTags)
-                            ?: conv.contextSummary
-                    } else {
-                        conv.contextSummary
-                    }
-
-                    val updatedTitle = if (
-                        message.role == ChatRole.USER &&
-                        (conv.title == "New Chat" || conv.title.isBlank())
-                    ) {
-                        val cleanTitle = message.content.trim()
-                        if (cleanTitle.length > 36) cleanTitle.take(36) + "..." else cleanTitle
-                    } else {
-                        conv.title
-                    }
-
-                    conversationDao.updateContextMetadata(
-                        id = conv.id,
-                        title = updatedTitle,
-                        contextSummary = updatedSummary,
-                        topicTags = topicTags.takeIf { it.isNotEmpty() }?.joinToString(","),
-                        messageCount = totalCount,
-                        updatedAt = now
-                    )
+            transactionRunner.runInTransaction {
+                val conv = checkNotNull(conversationDao.getConversationById(message.conversationId)) {
+                    "Conversation no longer available."
                 }
+                messageDao.insertMessage(MessageEntity.fromDomain(message))
+                val updatedTitle = if (
+                    message.role == ChatRole.USER &&
+                    (conv.title == "New Chat" || conv.title.isBlank())
+                ) {
+                    val cleanTitle = message.content.trim()
+                    if (cleanTitle.length > 36) cleanTitle.take(36) + "..." else cleanTitle
+                } else {
+                    conv.title
+                }
+
+                conversationDao.updateContextMetadata(
+                    id = conv.id,
+                    title = updatedTitle,
+                    contextSummary = conv.contextSummary,
+                    topicTags = conv.topicTags,
+                    messageCount = messageDao.getMessageCountSync(conv.id),
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+
+            // Indexing is best effort. Its failure must never roll back a saved turn.
+            try {
+                transactionRunner.runInTransaction { updateDerivedContext(message) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                android.util.Log.e("ChatRepository", "Failed to save message: ${e.localizedMessage}", e)
+                java.util.logging.Logger.getLogger("ChatRepository").warning(
+                    "Could not update local context (${e.javaClass.simpleName})"
+                )
             }
         }
+    }
+
+    private suspend fun updateDerivedContext(message: ChatMessage) {
+        val conv = conversationDao.getConversationById(message.conversationId) ?: return
+        val now = System.currentTimeMillis()
+        // Extract and merge structured context memories from this message
+        val candidates = ContextAnalyzer.extractMemories(message)
+        if (candidates.isNotEmpty()) {
+            val existing = contextMemoryDao
+                .getMemoriesForConversation(conv.id, limit = 40)
+                .map { it.toDomain() }
+            val (toUpdate, toInsert) = ContextAnalyzer.mergeMemories(
+                existing = existing,
+                candidates = candidates,
+                conversationId = conv.id,
+                nowMs = now
+            )
+            for (updated in toUpdate) {
+                contextMemoryDao.updateMemory(ContextMemoryEntity.fromDomain(updated))
+            }
+            if (toInsert.isNotEmpty()) {
+                contextMemoryDao.insertMemories(toInsert.map { ContextMemoryEntity.fromDomain(it) })
+                contextMemoryDao.trimConversationMemories(conv.id, MAX_MEMORIES_PER_CONVERSATION)
+            }
+        }
+
+        // Update rolling conversation summary & topic tags for fast future context retrieval
+        val totalCount = conv.messageCount
+        val recentWindow = messageDao
+            .getRecentMessagesSync(conv.id, SUMMARY_FETCH_WINDOW)
+            .map { it.toDomain() }
+        val topicTags = ContextAnalyzer.extractTopicTags(recentWindow, maxTags = 6)
+
+        val updatedSummary = if (totalCount > ACTIVE_WINDOW_MESSAGES && recentWindow.size > ACTIVE_WINDOW_MESSAGES) {
+            val evictedTurns = recentWindow.dropLast(ACTIVE_WINDOW_MESSAGES)
+            val anchorTurns = if (totalCount > SUMMARY_FETCH_WINDOW) {
+                messageDao.getOlderMessagesSync(
+                    conversationId = conv.id,
+                    beforeTimestamp = recentWindow.first().timestamp,
+                    limit = 2
+                ).map { it.toDomain() }
+            } else {
+                emptyList()
+            }
+            ContextAnalyzer.buildRollingSummary(anchorTurns + evictedTurns, topicTags)
+                ?: conv.contextSummary
+        } else {
+            conv.contextSummary
+        }
+
+        conversationDao.updateContextMetadata(
+            id = conv.id,
+            title = conv.title,
+            contextSummary = updatedSummary,
+            topicTags = topicTags.takeIf { it.isNotEmpty() }?.joinToString(","),
+            messageCount = totalCount,
+            updatedAt = now
+        )
     }
 
     override suspend fun clearMessagesForConversation(conversationId: Long) {

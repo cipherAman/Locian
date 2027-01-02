@@ -31,7 +31,16 @@ import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "locian_preferences")
 
-class AppPreferences(private val context: Context) {
+interface ChatPreferences {
+    val activeModelPath: Flow<String?>
+    val activeModelName: Flow<String?>
+    val inferenceConfig: Flow<InferenceConfig>
+    val showThinking: Flow<Boolean>
+    val autoReadResponses: Flow<Boolean>
+    suspend fun setResponseLength(length: ResponseLength)
+}
+
+class AppPreferences(private val context: Context) : ChatPreferences {
 
     companion object {
         val KEY_ACTIVE_MODEL_ID = stringPreferencesKey("active_model_id")
@@ -56,10 +65,10 @@ class AppPreferences(private val context: Context) {
     }
 
     val activeModelId: Flow<String?> = context.dataStore.data.map { it[KEY_ACTIVE_MODEL_ID] }
-    val activeModelPath: Flow<String?> = context.dataStore.data.map { it[KEY_ACTIVE_MODEL_PATH] }
-    val activeModelName: Flow<String?> = context.dataStore.data.map { it[KEY_ACTIVE_MODEL_NAME] }
+    override val activeModelPath: Flow<String?> = context.dataStore.data.map { it[KEY_ACTIVE_MODEL_PATH] }
+    override val activeModelName: Flow<String?> = context.dataStore.data.map { it[KEY_ACTIVE_MODEL_NAME] }
 
-    val inferenceConfig: Flow<InferenceConfig> = context.dataStore.data.map { prefs ->
+    override val inferenceConfig: Flow<InferenceConfig> = context.dataStore.data.map { prefs ->
         val storedSystemPrompt = prefs[KEY_SYSTEM_PROMPT]
         val resolvedSystemPrompt = when {
             storedSystemPrompt.isNullOrBlank() -> InferenceConfig.DEFAULT_SYSTEM_PROMPT
@@ -92,8 +101,8 @@ class AppPreferences(private val context: Context) {
     }
 
     val isDarkTheme: Flow<Boolean?> = context.dataStore.data.map { it[KEY_DARK_THEME] }
-    val showThinking: Flow<Boolean> = context.dataStore.data.map { it[KEY_SHOW_THINKING] ?: true }
-    val autoReadResponses: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTO_READ_RESPONSES] ?: false }
+    override val showThinking: Flow<Boolean> = context.dataStore.data.map { it[KEY_SHOW_THINKING] ?: true }
+    override val autoReadResponses: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTO_READ_RESPONSES] ?: false }
     val speechSpeed: Flow<Float> = context.dataStore.data.map {
         (it[KEY_SPEECH_SPEED] ?: 1.0f).coerceIn(0.75f, 1.50f)
     }
@@ -131,7 +140,7 @@ class AppPreferences(private val context: Context) {
         }
     }
 
-    suspend fun setResponseLength(length: ResponseLength) {
+    override suspend fun setResponseLength(length: ResponseLength) {
         context.dataStore.edit { prefs ->
             prefs[KEY_RESPONSE_LENGTH] = length.name
         }

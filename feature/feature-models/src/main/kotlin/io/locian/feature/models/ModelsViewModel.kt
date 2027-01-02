@@ -30,10 +30,12 @@ import io.locian.domain.inference.repository.ModelRepository
 import io.locian.domain.inference.usecases.LoadModelUseCase
 import io.locian.feature.models.download.ModelDownloadManager
 import io.locian.inference.DeviceMemoryHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -41,7 +43,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import javax.inject.Inject
 
 data class ModelsUiState(
@@ -78,16 +79,16 @@ class ModelsViewModel @Inject constructor(
             )
         }
 
-        appPreferences.activeModelId.onEach { id ->
-            _uiState.update { it.copy(activeModelId = id) }
-        }.launchIn(viewModelScope)
-
-        appPreferences.activeModelPath.onEach { path ->
-            _uiState.update { it.copy(activeModelPath = path) }
-        }.launchIn(viewModelScope)
-
-        modelRepository.getDownloadedModels().onEach { downloaded ->
-            _uiState.update { it.copy(downloadedModels = downloaded) }
+        combine(modelRepository.getDownloadedModels(), loadModelUseCase.loadedModelPath) { models, path ->
+            models to path
+        }.onEach { (models, path) ->
+            _uiState.update {
+                it.copy(
+                    downloadedModels = models,
+                    activeModelPath = path,
+                    activeModelId = models.firstOrNull { path != null && it.localPath == path }?.id
+                )
+            }
         }.launchIn(viewModelScope)
 
         // Observe background downloads managed by Foreground Service
@@ -97,17 +98,15 @@ class ModelsViewModel @Inject constructor(
     }
 
     fun downloadModel(model: ModelInfo) {
-        // Critical: Unload any currently loaded model (e.g. 9B holding 4.2GB RAM)
-        // to immediately release system memory so Android OS LMK doesn't kill the app in the background.
-        if (loadModelUseCase.isModelLoaded()) {
+        viewModelScope.launch {
+            // Release RAM before starting the service, retaining the selection for the next send.
+            val wasLoaded = loadModelUseCase.isModelLoaded()
             loadModelUseCase.unloadModel()
-            _uiState.update {
-                it.copy(userMessage = "Unloaded active model to free RAM for background download.")
+            if (wasLoaded) {
+                _uiState.update { it.copy(userMessage = "Unloaded active model to free RAM for background download.") }
             }
+            downloadManager.startDownload(model)
         }
-
-        // Delegate to Foreground Service for background execution & persistent notification
-        downloadManager.startDownload(model)
     }
 
     fun cancelDownload(modelId: String) {
@@ -115,8 +114,8 @@ class ModelsViewModel @Inject constructor(
     }
 
     fun unloadActiveModel() {
-        loadModelUseCase.unloadModel()
         viewModelScope.launch {
+            loadModelUseCase.unloadModel()
             appPreferences.clearActiveModel()
             _uiState.update {
                 it.copy(
@@ -159,21 +158,21 @@ class ModelsViewModel @Inject constructor(
     }
 
     fun deleteModel(model: ModelInfo) {
-        val candidatePath = model.localPath ?: File(context.filesDir, "models/${model.filename}").absolutePath
         viewModelScope.launch {
-            downloadManager.cancelDownload(model.id)
-            if (_uiState.value.activeModelId == model.id) {
-                loadModelUseCase.unloadModel()
-                appPreferences.clearActiveModel()
-            }
-            modelRepository.deleteModel(model.id, candidatePath)
-            _uiState.update { state ->
-                val map = state.downloadProgressMap.toMutableMap()
-                map.remove(model.id)
-                state.copy(
-                    downloadProgressMap = map,
-                    userMessage = "${model.name} deleted to free device storage."
-                )
+            try {
+                if (model.localPath == loadModelUseCase.loadedModelPath.value && model.localPath != null) {
+                    loadModelUseCase.unloadModel()
+                }
+                if (appPreferences.activeModelId.first() == model.id) appPreferences.clearActiveModel()
+                val deleted = modelRepository.deleteModel(model.id)
+                if (deleted) downloadManager.clearProgress(model.id)
+                _uiState.update {
+                    it.copy(userMessage = if (deleted) "${model.name} deleted." else "Could not delete ${model.name}.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(userMessage = "Could not delete model: ${e.localizedMessage}") }
             }
         }
     }
@@ -181,42 +180,17 @@ class ModelsViewModel @Inject constructor(
     fun importLocalModelUri(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingModel = true, userMessage = "Importing model file...") }
-            withContext(Dispatchers.IO) {
-                try {
-                    val contentResolver = context.contentResolver
-                    val fileName = getFileName(uri) ?: "imported_model.gguf"
-                    val modelsDir = File(context.filesDir, "models")
-                    if (!modelsDir.exists()) modelsDir.mkdirs()
-
-                    val destFile = File(modelsDir, fileName)
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        FileOutputStream(destFile).use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-
-                    val regResult = modelRepository.registerLocalModel(destFile)
-                    when (regResult) {
-                        is AppResult.Success -> {
-                            loadModel(regResult.data)
-                        }
-                        is AppResult.Error -> {
-                            _uiState.update {
-                                it.copy(
-                                    isLoadingModel = false,
-                                    userMessage = "Import failed: ${regResult.message}"
-                                )
-                            }
-                        }
-                        AppResult.Loading -> {}
-                    }
-                } catch (e: Exception) {
-                    _uiState.update {
-                        it.copy(
-                            isLoadingModel = false,
-                            userMessage = "Error importing file: ${e.localizedMessage}"
-                        )
-                    }
+            try {
+                val name = withContext(Dispatchers.IO) { getFileName(uri) ?: "imported_model.gguf" }
+                val model = modelRepository.importLocalModel(name, File(context.filesDir, "models")) {
+                    context.contentResolver.openInputStream(uri)
+                }
+                loadModel(model)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isLoadingModel = false, userMessage = "Import failed: ${e.localizedMessage}")
                 }
             }
         }

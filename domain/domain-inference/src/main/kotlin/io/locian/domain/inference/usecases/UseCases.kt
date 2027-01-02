@@ -44,28 +44,8 @@ class StreamChatResponseUseCase @Inject constructor(
         return inferenceRepository.streamResponse(request)
     }
 
-    fun isSessionSyncedFor(conversationId: Long?): Boolean {
-        return inferenceRepository.isSessionSyncedFor(conversationId)
-    }
-
-    fun syncConversationContext(
-        conversationId: Long?,
-        systemPrompt: String?,
-        history: List<ChatMessage>
-    ) {
-        inferenceRepository.syncConversationContext(conversationId, systemPrompt, history)
-    }
-
-    fun markSessionConversation(conversationId: Long?) {
-        inferenceRepository.markSessionConversation(conversationId)
-    }
-
     fun stopGeneration() {
         inferenceRepository.stopGeneration()
-    }
-
-    fun clearSession() {
-        inferenceRepository.clearSessionMessages()
     }
 
     suspend fun saveMessage(message: ChatMessage) {
@@ -90,7 +70,7 @@ class StreamChatResponseUseCase @Inject constructor(
         return Triple(
             inferenceRepository.getTokensPerSecond(),
             inferenceRepository.getTimeToFirstTokenMs(),
-            inferenceRepository.getContextSizeUsed()
+            inferenceRepository.getSampledTokens()
         )
     }
 }
@@ -104,7 +84,9 @@ class LoadModelUseCase @Inject constructor(
 
     fun isModelLoaded(): Boolean = inferenceRepository.isModelLoaded()
 
-    fun unloadModel() = inferenceRepository.unloadModel()
+    val loadedModelPath get() = inferenceRepository.loadedModelPath
+
+    suspend fun unloadModel() = inferenceRepository.unloadModel()
 }
 
 class DownloadModelUseCase @Inject constructor(

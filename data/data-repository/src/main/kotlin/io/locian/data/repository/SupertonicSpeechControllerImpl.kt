@@ -27,6 +27,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
@@ -608,6 +609,13 @@ class SupertonicSpeechControllerImpl @Inject constructor(
         }
 
         val engine = systemTts ?: return
+        val voice = selectOfflineVoice(engine)
+        if (voice == null) {
+            _state.update {
+                it.copy(errorMessage = "No compatible offline voice is available. Install Supertonic or an offline device voice.")
+            }
+            return
+        }
         val chunks = MessageContentParser.splitTextForSpeech(speakablePlain, maxChunkLength = 2500)
         if (chunks.isEmpty()) return
 
@@ -650,25 +658,21 @@ class SupertonicSpeechControllerImpl @Inject constructor(
         })
 
         engine.setSpeechRate((speedOverride ?: currentSpeed).coerceIn(0.75f, 1.50f))
-        var enqueuedCount = 0
         chunks.forEachIndexed { index, chunk ->
             val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            val status = engine.speak(chunk, mode, null, "locian_${epoch}_$index")
-            if (status == TextToSpeech.SUCCESS) {
-                enqueuedCount++
+            val queued = runCatching {
+                engine.voice?.let { it.name == voice.name && it.isAvailableOffline() } == true &&
+                    engine.speak(chunk, mode, null, "locian_${epoch}_$index") == TextToSpeech.SUCCESS
+            }.getOrDefault(false)
+            if (!queued) {
+                // If even the last chunk fails, no onDone callback will arrive for it.
+                runCatching { engine.stop() }
+                if (epoch == playbackEpoch.get()) {
+                    _state.update { it.copy(errorMessage = "Offline device speech could not continue.") }
+                }
+                if (activeSystemUtteranceDeferred === completion) activeSystemUtteranceDeferred = null
+                return
             }
-        }
-        if (enqueuedCount == 0) {
-            runCatching { engine.shutdown() }
-            systemTts = null
-            systemTtsInitDeferred = null
-            if (epoch == playbackEpoch.get()) {
-                _state.update { it.copy(errorMessage = "Device Text-to-Speech failed to start.") }
-            }
-            if (activeSystemUtteranceDeferred === completion) {
-                activeSystemUtteranceDeferred = null
-            }
-            return
         }
 
         try {
@@ -687,36 +691,37 @@ class SupertonicSpeechControllerImpl @Inject constructor(
 
         val deferred = systemTtsInitDeferred ?: CompletableDeferred<Boolean>().also { created ->
             systemTtsInitDeferred = created
-            var createdEngine: TextToSpeech? = null
-            createdEngine = TextToSpeech(context) { status ->
+            systemTts = TextToSpeech(context) { status ->
                 val ok = status == TextToSpeech.SUCCESS
-                if (ok) {
-                    configureSystemTtsLanguage(createdEngine)
-                } else {
+                if (!ok) {
                     systemTts = null
                     systemTtsInitDeferred = null
                 }
                 created.complete(ok)
             }
-            systemTts = createdEngine
         }
         return runCatching { deferred.await() }.getOrDefault(false)
     }
 
-    private fun configureSystemTtsLanguage(engine: TextToSpeech?) {
-        engine ?: return
-        val defaultLocale = Locale.getDefault()
-        val result = engine.setLanguage(defaultLocale)
-        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            engine.setLanguage(Locale.US)
-        }
+    private fun Voice.isAvailableOffline(): Boolean =
+        !isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in features.orEmpty()
+
+    private fun selectOfflineVoice(engine: TextToSpeech): Voice? = runCatching {
+        val voices = engine.voices.orEmpty()
+        val selected = chooseOfflineVoice(
+            voices, Locale.getDefault(), { it.locale }, { it.isAvailableOffline() }
+        ) { voice ->
+            engine.setVoice(voice) == TextToSpeech.SUCCESS &&
+                engine.voice?.let { it.name == voice.name && it.isAvailableOffline() } == true
+        } ?: return@runCatching null
         engine.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
         )
-    }
+        selected
+    }.getOrNull()
 
     private fun interruptActiveAudio() {
         activePcmChannel?.close()
@@ -775,3 +780,22 @@ class SupertonicSpeechControllerImpl @Inject constructor(
         override fun invoke(samples: FloatArray): Int = onSamples(samples)
     }
 }
+
+internal fun <T> chooseOfflineVoice(
+    voices: Collection<T>,
+    preferred: Locale,
+    locale: (T) -> Locale,
+    availableOffline: (T) -> Boolean,
+    activate: (T) -> Boolean
+): T? = voices.asSequence()
+    .filter(availableOffline)
+    .filter { locale(it).language == preferred.language || locale(it).language == Locale.ENGLISH.language }
+    .sortedBy {
+        when {
+            locale(it) == preferred -> 0
+            locale(it).language == preferred.language -> 1
+            locale(it) == Locale.US -> 2
+            else -> 3
+        }
+    }
+    .firstOrNull(activate)

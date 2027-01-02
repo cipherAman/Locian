@@ -289,6 +289,55 @@ class ContextIntelligenceTest {
         assertFalse(unrelatedQueryCtx.hasContext)
     }
 
+    @Test
+    fun onlyUserStatementsBecomePersonalMemories() {
+        val text = "I prefer Kotlin for Android development. My project is Locian."
+        val user = ChatMessage(conversationId = 1L, role = ChatRole.USER, content = text)
+        assertEquals(listOf(MemoryType.PREFERENCE, MemoryType.FACT),
+            ContextAnalyzer.extractMemories(user).map { it.memoryType })
+        assertTrue(ContextAnalyzer.extractMemories(user.copy(role = ChatRole.ASSISTANT)).isEmpty())
+        assertTrue(ContextAnalyzer.extractMemories(user.copy(role = ChatRole.SYSTEM)).isEmpty())
+    }
+
+    @Test
+    fun retainsUnicodeLettersAndMarksInSearch() {
+        val query = "मुझे हिन्दी में समझाइए"
+        assertFalse(ContextAnalyzer.isTrivialQuery(query))
+        assertTrue("हिन्दी" in ContextAnalyzer.tokenize(query))
+        assertTrue("हिन्दी" in ContextRetriever.buildFtsQuery(query))
+    }
+
+    @Test
+    fun promptBudgetIncludesActualHeaderAndNewline() {
+        fun context(budget: Int) = ContextRetriever.assembleContext(
+            1L, "mobile database", "x".repeat(60), emptyList(), emptyList(), emptyList(), emptySet(), budget
+        ).formattedPromptBlock
+        val complete = context(500)
+        assertTrue(complete.isNotBlank())
+        assertEquals(complete, context(complete.length))
+        assertTrue(context(complete.length - 1).isEmpty())
+        assertTrue(context(120).length <= 120)
+    }
+
+    @Test
+    fun failedIndexingDoesNotRollBackMessagesButFailedWritesPropagate() = runBlocking {
+        var calls = 0
+        val transactions = object : DatabaseTransactionRunner {
+            override suspend fun <T> runInTransaction(block: suspend () -> T): T {
+                if (++calls >= 2) error("Storage error")
+                return block()
+            }
+        }
+        val repo = ChatRepositoryImpl(FakeConversationDao(), FakeMessageDao(), FakeContextMemoryDao(), transactions)
+        val id = repo.createConversation("New Chat", "test")
+        val msg = ChatMessage(conversationId = id, role = ChatRole.USER, content = "Hello")
+        repo.saveMessage(msg)
+        assertEquals(listOf(msg), repo.getMessages(id).first())
+        assertEquals(1, repo.getConversation(id)?.messageCount)
+        val failed = runCatching { repo.saveMessage(msg.copy(role = ChatRole.ASSISTANT)) }
+        assertEquals("Storage error", failed.exceptionOrNull()?.message)
+    }
+
     private class FakeConversationDao : ConversationDao {
         private val items = linkedMapOf<Long, ConversationEntity>()
         private val flow = MutableStateFlow<List<ConversationEntity>>(emptyList())

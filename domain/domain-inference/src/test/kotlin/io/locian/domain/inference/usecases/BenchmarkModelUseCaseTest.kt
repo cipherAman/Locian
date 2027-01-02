@@ -16,7 +16,6 @@
 package io.locian.domain.inference.usecases
 
 import io.locian.core.common.AppResult
-import io.locian.core.model.ChatMessage
 import io.locian.core.model.InferenceConfig
 import io.locian.core.model.ModelBenchmarkMetrics
 import io.locian.core.model.ModelInfo
@@ -81,25 +80,17 @@ class BenchmarkModelUseCaseTest {
             maxSteps: Int
         ): AppResult<ModelBenchmarkMetrics> = error("Unexpected benchmark")
 
+        override val loadedModelPath = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
         override fun isModelLoaded(): Boolean = error("Unexpected call")
         override suspend fun loadModel(modelPath: String, config: InferenceConfig): AppResult<Boolean> =
             error("Unexpected call")
 
         override fun streamResponse(prompt: String): Flow<String> = error("Unexpected call")
         override fun streamResponse(request: InferenceRequest): Flow<String> = error("Unexpected call")
-        override fun isSessionSyncedFor(conversationId: Long?): Boolean = error("Unexpected call")
-        override fun syncConversationContext(
-            conversationId: Long?,
-            systemPrompt: String?,
-            history: List<ChatMessage>
-        ): Unit = error("Unexpected call")
-
-        override fun markSessionConversation(conversationId: Long?): Unit = error("Unexpected call")
         override fun stopGeneration(): Unit = error("Unexpected call")
-        override fun clearSessionMessages(): Unit = error("Unexpected call")
         override fun getTokensPerSecond(): Float = error("Unexpected call")
         override fun getTimeToFirstTokenMs(): Long = error("Unexpected call")
-        override fun getContextSizeUsed(): Int = error("Unexpected call")
-        override fun unloadModel(): Unit = error("Unexpected call")
+        override fun getSampledTokens(): Int = error("Unexpected call")
+        override suspend fun unloadModel(): Unit = error("Unexpected call")
     }
 }

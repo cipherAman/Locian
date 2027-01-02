@@ -46,6 +46,10 @@ class ModelDownloadManager @Inject constructor(
         }
     }
 
+    fun clearProgress(modelId: String) {
+        _downloadProgressMap.update { it - modelId }
+    }
+
     fun startDownload(model: ModelInfo) {
         val intent = Intent(context, ModelDownloadService::class.java).apply {
             action = ModelDownloadService.ACTION_START_DOWNLOAD
@@ -76,19 +80,6 @@ class ModelDownloadManager @Inject constructor(
             // does not start a background service needlessly.
             runCatching {
                 context.startService(intent)
-            }
-        }
-
-        _downloadProgressMap.update { current ->
-            if (!current.containsKey(modelId)) {
-                current
-            } else {
-                val updated = current.toMutableMap()
-                updated[modelId] = DownloadProgress(
-                    modelId = modelId,
-                    status = DownloadStatus.PAUSED
-                )
-                updated
             }
         }
     }

@@ -145,6 +145,9 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
         throw std::runtime_error("llama_init_from_model() returned null");
     }
 
+    _batch = llama_batch_ext_init(_ctx);
+    if (!_batch) throw std::runtime_error("Could not allocate inference batch");
+
     llama_sampler_chain_params sampler_params = llama_sampler_chain_default_params();
     sampler_params.no_perf = true;
     _sampler = llama_sampler_chain_init(sampler_params);
@@ -210,6 +213,23 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
     _prewarmSystemPrompt();
 }
 
+int LLMInference::_decode(const llama_token* tokens, int32_t count) {
+    if (count <= 0) throw std::runtime_error("Empty decode batch");
+    llama_batch_ext_clear(_batch);
+    const llama_pos first = llama_memory_seq_pos_max(llama_get_memory(_ctx), 0) + 1;
+    for (int32_t i = 0; i < count; ++i) {
+        const int32_t idx = llama_batch_ext_add_token(_batch, 0, tokens[i]);
+        const llama_pos pos = first + i;
+        if (idx < 0 || !llama_batch_ext_set_pos(_batch, idx, &pos)) {
+            throw std::runtime_error("Invalid decode batch");
+        }
+    }
+    if (!llama_batch_ext_set_output_logits(_batch, count - 1, true)) {
+        throw std::runtime_error("Could not request logits");
+    }
+    return llama_process(_ctx, LLAMA_PROCESS_TYPE_DECODE, _batch);
+}
+
 void
 LLMInference::_prewarmSystemPrompt() {
     if (!_ctx || !_model || !_chatTemplates || _systemPrompt.empty()) return;
@@ -256,8 +276,7 @@ LLMInference::_prewarmSystemPrompt() {
     size_t offset = 0;
     while (offset < prefixTokens.size()) {
         int32_t chunk = static_cast<int32_t>(std::min<size_t>(prefixTokens.size() - offset, _nBatch));
-        llama_batch batch = llama_batch_get_one(prefixTokens.data() + offset, chunk);
-        if (llama_decode(_ctx, batch) < 0) {
+        if (_decode(prefixTokens.data() + offset, chunk) != 0) {
             llama_memory_clear(mem, false);
             _evaluatedTokens.clear();
             return;
@@ -420,8 +439,8 @@ LLMInference::getTimeToFirstToken() const {
 }
 
 int
-LLMInference::getContextSizeUsed() const {
-    return _nCtxUsed;
+LLMInference::getSampledTokens() const {
+    return _sampledTokens;
 }
 
 bool
@@ -446,6 +465,7 @@ LLMInference::startCompletion(const char *query,
 
     _responseGenerationTime = 0;
     _responseNumTokens = 0;
+    _sampledTokens = 0;
     _timeToFirstToken = 0;
     _isPrefill = true;
 
@@ -767,10 +787,14 @@ LLMInference::_finishCompletion() {
         llama_pos posMax = llama_memory_seq_pos_max(llama_get_memory(_ctx), 0);
         int used = (posMax >= 0) ? (posMax + 1) : 0;
         if (used + static_cast<int>(_pendingTokens.size()) < static_cast<int>(contextSize) - 2) {
-            llama_batch batch = llama_batch_get_one(_pendingTokens.data(), static_cast<int32_t>(_pendingTokens.size()));
-            if (llama_decode(_ctx, batch) >= 0) {
+            if (_decode(_pendingTokens.data(), static_cast<int32_t>(_pendingTokens.size())) == 0) {
                 _evaluatedTokens.insert(_evaluatedTokens.end(), _pendingTokens.begin(), _pendingTokens.end());
+            } else {
+                _rollbackPartialKvCache();
+                wasAborted = true;
             }
+        } else {
+            wasAborted = true;
         }
     }
 
@@ -818,15 +842,14 @@ LLMInference::completionLoop() {
                 return _finishCompletion();
             }
 
-            llama_batch batch = llama_batch_get_one(_tokensToPrefill.data() + _prefillOffset, chunkSize);
-            int decodeRes = llama_decode(_ctx, batch);
+            int decodeRes = _decode(_tokensToPrefill.data() + _prefillOffset, chunkSize);
             if (_abortRequested.load(std::memory_order_relaxed)) {
                 _rollbackPartialKvCache();
                 return _finishCompletion();
             }
-            if (decodeRes < 0) {
+            if (decodeRes != 0) {
                 _rollbackPartialKvCache();
-                throw std::runtime_error("llama_decode() failed during prefill");
+                throw std::runtime_error("Model failed to process the prompt");
             }
             _evaluatedTokens.insert(
                 _evaluatedTokens.end(),
@@ -840,24 +863,22 @@ LLMInference::completionLoop() {
         auto prefillEnd = ggml_time_us();
         _isPrefill = false;
         _timeToFirstToken = (prefillEnd - prefillStart);
-        _nCtxUsed = llama_memory_seq_pos_max(llama_get_memory(_ctx), 0) + 1;
     } else {
-        _nCtxUsed = llama_memory_seq_pos_max(llama_get_memory(_ctx), 0) + 1;
-        if (_nCtxUsed + static_cast<int>(_pendingTokens.size()) >= static_cast<int>(contextSize) - 4) {
-            LOGi("Context size capacity reached (%d / %u). Concluding response gracefully.", _nCtxUsed, contextSize);
+        const int used = llama_memory_seq_pos_max(llama_get_memory(_ctx), 0) + 1;
+        if (used + static_cast<int>(_pendingTokens.size()) >= static_cast<int>(contextSize) - 4) {
+            LOGi("Context size capacity reached (%d / %u). Concluding response gracefully.", used, contextSize);
             return _finishCompletion();
         }
 
         auto start = ggml_time_us();
-        llama_batch batch = llama_batch_get_one(_pendingTokens.data(), static_cast<int32_t>(_pendingTokens.size()));
-        int decodeRes = llama_decode(_ctx, batch);
+        int decodeRes = _decode(_pendingTokens.data(), static_cast<int32_t>(_pendingTokens.size()));
         if (_abortRequested.load(std::memory_order_relaxed)) {
             _rollbackPartialKvCache();
             return _finishCompletion();
         }
-        if (decodeRes < 0) {
+        if (decodeRes != 0) {
             _rollbackPartialKvCache();
-            throw std::runtime_error("llama_decode() failed");
+            throw std::runtime_error("Model failed to decode the next token");
         }
         _evaluatedTokens.insert(_evaluatedTokens.end(), _pendingTokens.begin(), _pendingTokens.end());
         _currToken = llama_sampler_sample(_sampler, _ctx, -1);
@@ -879,6 +900,9 @@ LLMInference::completionLoop() {
     if (std::find(_stopStrings.begin(), _stopStrings.end(), piece) != _stopStrings.end()) {
         return _finishCompletion();
     }
+
+    // Count sampled content, including reasoning, excluding synthetic delimiters and stop tokens.
+    ++_sampledTokens;
 
     // Thinking state tracking & budget enforcement
     if (piece.find(_thinkingStartTag) != std::string::npos || piece.find("<think>") != std::string::npos) {
@@ -968,6 +992,7 @@ LLMInference::~LLMInference() {
     _tokensToPrefill.clear();
     _pendingTokens.clear();
     _chatTemplates.reset();
+    if (_batch) llama_batch_ext_free(_batch);
     if (_ctx) llama_free(_ctx);
     if (_model) llama_model_free(_model);
     if (_sampler) llama_sampler_free(_sampler);

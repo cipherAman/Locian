@@ -31,6 +31,7 @@ import io.locian.core.model.VoicePackState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.io.InputStream
 
 data class InferenceRequest(
     val prompt: String,
@@ -38,23 +39,24 @@ data class InferenceRequest(
     val systemPromptOverride: String? = null,
     val maxNewTokens: Int = 512,
     val maxThinkingTokens: Int = 256,
-    val enableThinking: Boolean = true
+    val enableThinking: Boolean = true,
+    val conversationId: Long? = null,
+    val modelPath: String? = null,
+    val history: List<ChatMessage> = emptyList(),
+    val replyId: String? = null
 )
 
 interface InferenceRepository {
+    val loadedModelPath: StateFlow<String?>
     fun isModelLoaded(): Boolean
     suspend fun loadModel(modelPath: String, config: InferenceConfig): AppResult<Boolean>
     fun streamResponse(prompt: String): Flow<String>
     fun streamResponse(request: InferenceRequest): Flow<String>
-    fun isSessionSyncedFor(conversationId: Long?): Boolean
-    fun syncConversationContext(conversationId: Long?, systemPrompt: String?, history: List<ChatMessage>)
-    fun markSessionConversation(conversationId: Long?)
     fun stopGeneration()
-    fun clearSessionMessages()
     fun getTokensPerSecond(): Float
     fun getTimeToFirstTokenMs(): Long
-    fun getContextSizeUsed(): Int
-    fun unloadModel()
+    fun getSampledTokens(): Int
+    suspend fun unloadModel()
 
     /** Measures a bounded inference run in a fresh model session. */
     suspend fun benchmarkModel(
@@ -96,8 +98,8 @@ interface ModelRepository {
     fun getCuratedModels(): List<ModelInfo>
     fun getDownloadedModels(): Flow<List<ModelInfo>>
     fun downloadModel(model: ModelInfo, destinationDir: File): Flow<DownloadProgress>
-    suspend fun deleteModel(modelId: String, localPath: String): Boolean
-    suspend fun registerLocalModel(file: File): AppResult<ModelInfo>
+    suspend fun deleteModel(modelId: String): Boolean
+    suspend fun importLocalModel(displayName: String, destinationDir: File, openInput: () -> InputStream?): ModelInfo
 }
 
 interface VoiceRepository {
