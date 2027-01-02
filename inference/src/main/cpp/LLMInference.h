@@ -34,6 +34,7 @@ struct ChatMessage {
 class LLMInference {
     llama_context* _ctx       = nullptr;
     llama_model*   _model     = nullptr;
+    llama_batch_ext* _batch = nullptr;
     llama_sampler* _sampler   = nullptr;
     llama_token    _currToken = 0;
     common_chat_templates_ptr _chatTemplates;
@@ -73,7 +74,8 @@ class LLMInference {
     int64_t _timeToFirstToken       = 0;
     bool _isPrefill = false;
 
-    int _nCtxUsed = 0;
+    int _sampledTokens = 0;
+    int _decode(const llama_token* tokens, int32_t count);
 
     bool _isValidUtf8(const char* response);
     std::string _stripThinkingBlocks(const std::string& text) const;
@@ -101,7 +103,7 @@ public:
 
     float getTimeToFirstToken() const;
 
-    int getContextSizeUsed() const;
+    int getSampledTokens() const;
 
     bool startCompletion(const char* query);
 

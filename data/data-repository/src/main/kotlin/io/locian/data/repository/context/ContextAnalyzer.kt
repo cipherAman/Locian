@@ -69,7 +69,7 @@ object ContextAnalyzer {
     fun tokenize(text: String): List<String> {
         if (text.isBlank()) return emptyList()
         val result = ArrayList<String>(24)
-        val rawTokens = text.split(Regex("""[^A-Za-z0-9_]+"""))
+        val rawTokens = text.split(Regex("""[^\p{L}\p{M}\p{N}_]+"""))
         for (raw in rawTokens) {
             if (raw.isBlank()) continue
             val lowerFull = raw.lowercase().replace("_", "")
@@ -155,11 +155,8 @@ object ContextAnalyzer {
      * without making an expensive secondary LLM call.
      */
     fun extractMemories(message: ChatMessage): List<ExtractedMemoryCandidate> {
-        val clean = if (message.role == ChatRole.ASSISTANT) {
-            MessageContentParser.stripThinkingBlocks(message.content)
-        } else {
-            message.content.trim()
-        }
+        if (message.role != ChatRole.USER) return emptyList()
+        val clean = message.content.trim()
         if (clean.length < 12) return emptyList()
 
         val candidates = ArrayList<ExtractedMemoryCandidate>(3)
@@ -205,7 +202,7 @@ object ContextAnalyzer {
         }
 
         // Capture a salient topic summary only for declarative multi-term statements (never questions)
-        if (candidates.isEmpty() && message.role == ChatRole.USER && clean.length >= 36 && !clean.endsWith("?")) {
+        if (candidates.isEmpty() && clean.length >= 36 && !clean.endsWith("?")) {
             val firstSentence = sentences.firstOrNull { !it.endsWith("?") && it.length >= 24 }
             if (firstSentence != null) {
                 val tokens = tokenize(firstSentence).distinct()

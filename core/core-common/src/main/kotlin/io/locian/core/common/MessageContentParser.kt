@@ -27,79 +27,50 @@ data class ParsedMessage(
 
 object MessageContentParser {
 
-    private data class TagPair(val open: String, val close: String)
-
-    private val THINK_TAG_PAIRS = listOf(
-        TagPair("<think>", "</think>"),
-        TagPair("<thought>", "</thought>"),
-        TagPair("<|channel>thought", "<channel|>")
+    private val tags = mapOf(
+        "<think>" to "</think>",
+        "<thought>" to "</thought>",
+        "<|channel>thought" to "<channel|>"
     )
+    private val marker = Regex((tags.keys + tags.values).joinToString("|") { Regex.escape(it) })
 
-    /**
-     * Parses message content into reasoning thinking block and clean response text.
-     * Handles standard `<think>...</think>`, `<thought>...</thought>`, Gemma `<|channel>thought...<channel|>`,
-     * prefilled opening tags (only closing tag emitted), and unclosed streaming reasoning blocks.
-     */
+    /** A leading closing tag means the model template supplied the opening tag. */
     fun parse(content: String, isStreaming: Boolean = false): ParsedMessage {
-        val trimmed = content.trim()
-        if (trimmed.isEmpty()) {
-            return ParsedMessage(thinking = null, response = "", isStillThinking = isStreaming)
-        }
+        if (content.isBlank()) return ParsedMessage(isStillThinking = isStreaming)
+        val markers = marker.findAll(content).iterator()
+        if (!markers.hasNext()) return ParsedMessage(response = content)
 
-        for (pair in THINK_TAG_PAIRS) {
-            val openIdx = content.indexOf(pair.open)
-            val closeIdx = content.indexOf(pair.close)
-
-            if (openIdx >= 0) {
-                val thinkStart = openIdx + pair.open.length
-                return if (closeIdx > openIdx) {
-                    val thinking = content.substring(thinkStart, closeIdx).trim()
-                    val response = content.substring(closeIdx + pair.close.length).trimStart()
-                    ParsedMessage(
-                        thinking = thinking.ifEmpty { null },
-                        response = response,
-                        isStillThinking = false
-                    )
-                } else {
-                    val thinking = content.substring(thinkStart).trimStart()
-                    ParsedMessage(
-                        thinking = thinking,
-                        response = if (!isStreaming && thinking.isNotBlank()) thinking else "",
-                        isStillThinking = isStreaming
-                    )
-                }
+        val visible = StringBuilder()
+        val thinking = StringBuilder()
+        val closingTags = ArrayDeque<String>()
+        var offset = 0
+        for (match in markers) {
+            val tag = match.value
+            val close = tags[tag]
+            if (closingTags.isNotEmpty() || (offset == 0 && close == null)) {
+                thinking.append(content, offset, match.range.first)
+            } else {
+                visible.append(content, offset, match.range.first)
             }
-
-            if (closeIdx >= 0) {
-                val thinking = content.substring(0, closeIdx).trim()
-                val response = content.substring(closeIdx + pair.close.length).trimStart()
-                return ParsedMessage(
-                    thinking = thinking.ifEmpty { null },
-                    response = response,
-                    isStillThinking = false
-                )
+            if (close != null) {
+                closingTags.addLast(close)
+            } else if (tag == closingTags.lastOrNull()) {
+                closingTags.removeLast()
+                if (closingTags.isEmpty()) thinking.append('\n')
             }
+            offset = match.range.last + 1
         }
-
+        val unfinished = closingTags.isNotEmpty()
+        if (unfinished) thinking.append(content, offset, content.length)
+        else visible.append(content, offset, content.length)
         return ParsedMessage(
-            thinking = null,
-            response = content,
-            isStillThinking = false
+            thinking = thinking.toString().trim().ifEmpty { null },
+            response = visible.toString().trimStart(),
+            isStillThinking = unfinished && isStreaming
         )
     }
 
-    /**
-     * Extracts clean visible response text with internal reasoning blocks removed.
-     * Used when hydrating LLM conversation history or indexing messages for context retrieval.
-     */
-    fun stripThinkingBlocks(content: String): String {
-        if (content.isBlank()) return ""
-        val parsed = parse(content, isStreaming = false)
-        if (parsed.thinking != null) {
-            return parsed.response.trim()
-        }
-        return parsed.response.ifBlank { content }.trim()
-    }
+    fun stripThinkingBlocks(content: String): String = parse(content).response.trim()
 
     private val FENCE_LINE_REGEX = Regex("(?m)^\\s*```[a-zA-Z0-9_+-]*\\s*$")
     private val IMAGE_REGEX = Regex("!\\[([^\\]]*)\\]\\([^)]+\\)")

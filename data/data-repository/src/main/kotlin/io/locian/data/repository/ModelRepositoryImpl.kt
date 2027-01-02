@@ -15,7 +15,6 @@
 
 package io.locian.data.repository
 
-import io.locian.core.common.AppResult
 import io.locian.core.model.DownloadProgress
 import io.locian.core.model.DownloadStatus
 import io.locian.core.model.ModelInfo
@@ -25,11 +24,15 @@ import io.locian.data.network.ModelCatalog
 import io.locian.data.network.ModelDownloader
 import io.locian.domain.inference.repository.ModelRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
+import java.io.DataInputStream
 import java.io.File
+import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,7 +71,8 @@ class ModelRepositoryImpl @Inject constructor(
             modelId = model.id,
             downloadUrl = model.downloadUrl,
             destinationFile = targetFile,
-            expectedSha256 = model.sha256
+            expectedSha256 = model.sha256.orEmpty(),
+            expectedBytes = model.sizeBytes
         ).onEach { progress ->
             if (progress.status == DownloadStatus.COMPLETED) {
                 downloadedModelDao.insertDownloadedModel(
@@ -76,55 +80,80 @@ class ModelRepositoryImpl @Inject constructor(
                         id = model.id,
                         name = model.name,
                         localPath = targetFile.absolutePath,
-                        sizeBytes = targetFile.length()
+                        sizeBytes = model.sizeBytes
                     )
                 )
             }
-        }
+        }.flowOn(Dispatchers.IO)
     }
 
-    override suspend fun deleteModel(modelId: String, localPath: String): Boolean {
-        return withContext(Dispatchers.IO) {
-            val file = File(localPath)
-            if (file.exists()) {
-                file.delete()
-            }
-            downloadedModelDao.deleteDownloadedModelById(modelId)
-            true
+    override suspend fun deleteModel(modelId: String): Boolean = withContext(Dispatchers.IO) {
+        val model = downloadedModelDao.getDownloadedModelById(modelId) ?: return@withContext false
+        // Older imports could share a path with a catalog entry.
+        val file = File(model.localPath)
+        if (!downloadedModelDao.hasOtherOwner(model.localPath, modelId) && file.exists() && !file.delete()) {
+            return@withContext false
         }
+        downloadedModelDao.deleteDownloadedModelById(modelId)
+        true
     }
 
-    override suspend fun registerLocalModel(file: File): AppResult<ModelInfo> {
-        return withContext(Dispatchers.IO) {
-            if (!file.exists() || !file.name.endsWith(".gguf", ignoreCase = true)) {
-                return@withContext AppResult.Error(IllegalArgumentException("File must be a valid .gguf file"))
+    override suspend fun importLocalModel(
+        displayName: String,
+        destinationDir: File,
+        openInput: () -> InputStream?
+    ): ModelInfo = withContext(Dispatchers.IO) {
+        val name = File(displayName).name
+        require(name.endsWith(".gguf", ignoreCase = true)) { "Choose a .gguf model file." }
+        destinationDir.mkdirs()
+        // Only the database publishes an import. Never use a provider-supplied name as a path.
+        val file = File.createTempFile("local-", ".gguf", destinationDir)
+        var registered = false
+        try {
+            val stream = requireNotNull(openInput()) { "Could not open the selected file." }
+            stream.use { input ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
             }
-
-            val modelId = "local-${file.nameWithoutExtension}"
-            val modelName = file.nameWithoutExtension.replace("-", " ").replace("_", " ")
-
+            // Screen out non-models and truncated headers. llama.cpp validates the tensors at load.
+            DataInputStream(file.inputStream().buffered()).use { header ->
+                require(file.length() > 24 && header.readInt() == 0x47475546 &&
+                    Integer.reverseBytes(header.readInt()) in 2..3 &&
+                    java.lang.Long.reverseBytes(header.readLong()) > 0 &&
+                    java.lang.Long.reverseBytes(header.readLong()) > 0
+                ) { "Invalid or incomplete GGUF model." }
+            }
+            ensureActive()
+            val model = ModelInfo(
+                id = file.nameWithoutExtension,
+                name = name.substringBeforeLast('.').replace("-", " ").replace("_", " "),
+                description = "Custom imported GGUF model",
+                repoId = "",
+                filename = file.name,
+                downloadUrl = "",
+                sizeBytes = file.length(),
+                isDownloaded = true,
+                localPath = file.absolutePath
+            )
             downloadedModelDao.insertDownloadedModel(
                 DownloadedModelEntity(
-                    id = modelId,
-                    name = modelName,
+                    id = model.id,
+                    name = model.name,
                     localPath = file.absolutePath,
-                    sizeBytes = file.length()
+                    sizeBytes = model.sizeBytes
                 )
             )
-
-            AppResult.Success(
-                ModelInfo(
-                    id = modelId,
-                    name = modelName,
-                    description = "Custom imported GGUF model",
-                    repoId = "",
-                    filename = file.name,
-                    downloadUrl = "",
-                    sizeBytes = file.length(),
-                    isDownloaded = true,
-                    localPath = file.absolutePath
-                )
-            )
+            registered = true
+            model
+        } finally {
+            if (!registered) file.delete()
         }
     }
 }

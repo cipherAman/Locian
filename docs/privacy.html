@@ -195,10 +195,10 @@
         <section class="docs-section" id="local-data">
           <h2 class="docs-h2">2. On-Device Data Storage</h2>
           <p class="docs-p">
-            All user data created inside the App stays exclusively inside your Android device's private application storage directory:
+            Locian uses your Android device’s private application storage for chat history, preferences, and model files.
           </p>
           <ul class="docs-list">
-            <li><strong>Prompts & Conversations:</strong> Messages, thinking blocks, conversation history, and search indices (Room SQLite with FTS4) remain strictly on your device.</li>
+            <li><strong>Prompts & Conversations:</strong> Messages, thinking blocks, conversation history, and search indices (Room SQLite with FTS4) are stored in the app’s private database.</li>
             <li><strong>Context Memory & Preferences:</strong> Extracted session memory snippets, selected system prompts, sampling settings, and theme preferences (Jetpack DataStore) are stored locally.</li>
             <li><strong>Model Files (GGUF):</strong> Downloaded or sideloaded GGUF weights reside locally in your device storage and are loaded solely into on-device RAM.</li>
             <li><strong>OS Auto Backup:</strong> The Android manifest enables standard <code>android:allowBackup="true"</code>. If you have Android OS backup enabled in your system settings, Android itself controls device-level backup behavior according to your device account configuration.</li>
@@ -208,12 +208,14 @@
         <section class="docs-section" id="network-usage">
           <h2 class="docs-h2">3. Network Access & Model Downloads</h2>
           <p class="docs-p">
-            AI generation, tokenization, context retrieval, and model benchmarking run <strong>100% offline</strong> with zero network calls. Network requests occur <strong>only</strong> when you explicitly start a model download:
+            AI generation, tokenization, context retrieval, and model benchmarking run <strong>100% offline</strong> with zero network calls. Locian connects to download hosts when you request a model or voice pack.
           </p>
           <ul class="docs-list">
             <li>When you tap <strong>Download</strong> on a model in the catalog, <code>ModelDownloadService</code> opens a direct HTTPS request to the listed third-party host (such as <code>huggingface.co</code>) to download the <code>.gguf</code> file.</li>
-            <li>During that download, the third-party host receives standard HTTP request metadata (such as your IP address and requested file path) subject to that host's own privacy policy.</li>
-            <li>If you sideload <code>.gguf</code> files from local storage instead, Locian never makes a network connection at all.</li>
+            <li>The optional Supertonic voice pack downloads from the <code>k2-fsa/sherpa-onnx</code> releases on <code>github.com</code>.</li>
+            <li>During either download, the third-party host receives standard HTTP request metadata (such as your IP address and requested file path) subject to that host's own privacy policy.</li>
+            <li>Importing a <code>.gguf</code> file from local storage requires no catalog download.</li>
+            <li>Supertonic reads answers aloud inside the app. If Supertonic is unavailable, Locian passes readable answer text to the Android speech engine only after selecting an installed voice that reports no network requirement. The device’s speech provider controls that engine.</li>
           </ul>
         </section>
 
@@ -223,7 +225,7 @@
             Locian requests only the permissions strictly required for local model execution and background downloads:
           </p>
           <ul class="docs-list">
-            <li><code>INTERNET</code> &amp; <code>ACCESS_NETWORK_STATE</code> — used exclusively for user-initiated GGUF model downloads and verifying network connectivity before downloading.</li>
+            <li><code>INTERNET</code> &amp; <code>ACCESS_NETWORK_STATE</code> — used for user-initiated model and voice pack downloads.</li>
             <li><code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_DATA_SYNC</code> &amp; <code>WAKE_LOCK</code> — keep large multi-gigabyte model downloads active reliably without OS interruption.</li>
             <li><code>POST_NOTIFICATIONS</code> — display download progress and completion notifications on Android 13+.</li>
             <li><strong>System File Picker (SAF):</strong> Accessed only when you choose to import a custom local <code>.gguf</code> model file.</li>

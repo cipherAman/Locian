@@ -30,6 +30,7 @@ import io.locian.data.database.dao.ConversationDao
 import io.locian.data.database.dao.DownloadedModelDao
 import io.locian.data.database.dao.MessageDao
 import io.locian.data.datastore.AppPreferences
+import io.locian.data.datastore.ChatPreferences
 import io.locian.data.network.ModelDownloader
 import io.locian.data.repository.ChatRepositoryImpl
 import io.locian.data.repository.DatabaseTransactionRunner
@@ -49,6 +50,9 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryBindsModule {
+
+    @Binds
+    abstract fun bindChatPreferences(impl: AppPreferences): ChatPreferences
 
     @Binds
     @Singleton

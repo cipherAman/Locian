@@ -30,6 +30,9 @@ interface DownloadedModelDao {
     @Query("SELECT * FROM downloaded_models WHERE id = :id")
     suspend fun getDownloadedModelById(id: String): DownloadedModelEntity?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM downloaded_models WHERE localPath = :path AND id != :id)")
+    suspend fun hasOtherOwner(path: String, id: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDownloadedModel(model: DownloadedModelEntity)
 

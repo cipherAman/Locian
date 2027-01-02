@@ -90,6 +90,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -173,7 +174,8 @@ fun ChatScreen(
         }
     }
 
-    val hasStreamItem = uiState.isGenerating && uiState.streamingText.isNotEmpty()
+    val hasStreamItem = uiState.isGenerating || uiState.streamingText.isNotEmpty() ||
+        uiState.pendingPrompt != null
     val hasMessagesOrStream = uiState.messages.isNotEmpty() || hasStreamItem
     val bottomAnchorIndex = uiState.messages.size + (if (hasStreamItem) 1 else 0)
     var previousMessageCount by remember(uiState.conversationId) { mutableStateOf(0) }
@@ -338,7 +340,7 @@ fun ChatScreen(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    if (uiState.conversationId == null && uiState.messages.isEmpty() && uiState.streamingText.isEmpty()) {
+                    if (uiState.conversationId == null && uiState.messages.isEmpty() && !hasStreamItem) {
                         item(key = "empty_state") {
                             EmptyChatState(
                                 isModelLoaded = uiState.isModelLoaded,
@@ -377,7 +379,33 @@ fun ChatScreen(
 
                     if (hasStreamItem) {
                         item(key = "streaming_bubble") {
-                            AssistantStreamingBubble(text = uiState.streamingText, showThinking = uiState.showThinking)
+                            Column {
+                                uiState.pendingPrompt?.let { prompt ->
+                                    Text(prompt, style = MaterialTheme.typography.bodyLarge)
+                                    if (!uiState.isGenerating) {
+                                        TextButton(onClick = { viewModel.sendMessage(prompt) }) {
+                                            Text("Retry sending")
+                                        }
+                                    }
+                                }
+                                if (uiState.isGenerating) {
+                                    AssistantStreamingBubble(uiState.streamingText, uiState.showThinking)
+                                } else if (uiState.streamingText.isNotEmpty()) {
+                                    val visible = MessageContentParser.stripThinkingBlocks(uiState.streamingText)
+                                    if (visible.isNotBlank()) {
+                                        MarkdownContent(visible, textColor = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    if (uiState.replyStatus == ReplyStatus.UNSAVED) {
+                                        TextButton(onClick = viewModel::retrySave) { Text("Retry saving reply") }
+                                    } else {
+                                        Text(
+                                            if (uiState.replyStatus == ReplyStatus.STOPPED) "Stopped" else "Reply interrupted",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -424,9 +452,10 @@ fun ChatScreen(
                 onTextChange = { inputText = it },
                 onSend = {
                     userScrolledUp = false
-                    viewModel.sendMessage(inputText)
-                    inputText = ""
-                    keyboardController?.hide()
+                    if (viewModel.sendMessage(inputText)) {
+                        inputText = ""
+                        keyboardController?.hide()
+                    }
                 },
                 isGenerating = uiState.isGenerating,
                 onStop = { viewModel.stopGeneration() },
@@ -603,10 +632,10 @@ fun MessageBubble(
                 )
 
                 IconButton(
+                    enabled = parsed.response.isNotBlank(),
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val textToCopy = parsed.response.ifEmpty { parsed.thinking ?: message.content }
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Message", textToCopy))
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Message", parsed.response))
                         isCopied = true
                         Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
                         scope.launch {

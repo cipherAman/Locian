@@ -34,7 +34,6 @@ object ContextRetriever {
      */
     fun buildFtsQuery(rawQuery: String, maxTerms: Int = 6): String {
         val terms = ContextAnalyzer.tokenize(rawQuery)
-            .map { it.replace(Regex("""[^a-z0-9]"""), "") }
             .filter { it.length >= 2 && it !in FTS_RESERVED }
             .distinct()
             .take(maxTerms)
@@ -150,13 +149,11 @@ object ContextRetriever {
         val chosenSnippets = ArrayList<ContextSnippet>()
         var usedSummary: String? = null
 
+        val header = "[Context from Local Memory - use only if directly relevant, ignore unrelated notes]"
         fun appendLine(line: String): Boolean {
-            val headerLen = if (sb.isEmpty()) "[Context from Local Memory]\n".length else 0
-            if (sb.length + headerLen + line.length + 1 > maxBudgetChars) return false
-            if (sb.isEmpty()) {
-                sb.append("[Context from Local Memory - use only if directly relevant; ignore unrelated notes]\n")
-            }
-            sb.append(line).append('\n')
+            val prefix = if (sb.isEmpty()) header else ""
+            if (sb.length + prefix.length + 1 + line.length > maxBudgetChars) return false
+            sb.append(prefix).append('\n').append(line)
             return true
         }
 

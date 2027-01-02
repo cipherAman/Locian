@@ -75,4 +75,24 @@ class MessageContentParserTest {
         assertEquals(true, chunks.drop(1).all { it.length <= 240 })
         assertEquals(longText, chunks.joinToString(" "))
     }
+
+    @Test
+    fun unfinishedReasoningDoesNotBecomeAnswerOrSpeech() {
+        for (prefix in listOf("<think>", "<thought>", "<|channel>thought")) {
+            val unfinished = prefix + "unfinished draft"
+            assertEquals("unfinished draft", MessageContentParser.parse(unfinished).thinking)
+            assertEquals(true, MessageContentParser.parse(unfinished, isStreaming = true).isStillThinking)
+            assertEquals("", MessageContentParser.parse(unfinished).response)
+            assertEquals("", MessageContentParser.stripThinkingBlocks(unfinished))
+            assertEquals("", MessageContentParser.toSpeakableText(unfinished))
+        }
+    }
+
+    @Test
+    fun multipleBlocksPreserveOnlyVisibleText() {
+        val raw = "<think>first</think>Answer <thought>second</thought>here<think>last draft"
+        assertEquals("Answer here", MessageContentParser.stripThinkingBlocks(raw))
+        assertEquals("Answer here", MessageContentParser.toSpeakableText(raw))
+        assertEquals("", MessageContentParser.stripThinkingBlocks("<think></think>"))
+    }
 }

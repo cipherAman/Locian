@@ -40,6 +40,7 @@ import io.locian.core.model.ModelInfo
 import io.locian.domain.inference.usecases.DownloadModelUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -81,7 +82,7 @@ class ModelDownloadService : Service() {
     @Inject
     lateinit var downloadManager: ModelDownloadManager
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activeDownloadJobs = ConcurrentHashMap<String, Job>()
     private val latestProgressNotifications = ConcurrentHashMap<String, Notification>()
     private val cancelledModelIds = ConcurrentHashMap.newKeySet<String>()
@@ -148,7 +149,8 @@ class ModelDownloadService : Service() {
     }
 
     private fun startModelDownload(model: ModelInfo) {
-        if (activeDownloadJobs.containsKey(model.id)) return
+        val previous = activeDownloadJobs[model.id]
+        if (previous?.isActive == true) return
         cancelledModelIds.remove(model.id)
 
         val progressNotifId = progressNotificationId(model.id)
@@ -171,13 +173,13 @@ class ModelDownloadService : Service() {
         }
 
         val modelsDir = File(filesDir, "models")
-        if (!modelsDir.exists()) modelsDir.mkdirs()
 
-        val job = serviceScope.launch {
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
             var lastNotifyMs = 0L
             var lastNotifyPercent = -1
 
             try {
+                previous?.join()
                 downloadModelUseCase(model, modelsDir)
                     .catch { error ->
                         if (error is CancellationException) throw error
@@ -195,7 +197,6 @@ class ModelDownloadService : Service() {
                                 isSuccess = false
                             )
                         }
-                        finishDownload(model.id)
                     }
                     .collect { progress ->
                         downloadManager.updateProgress(model.id, progress)
@@ -252,7 +253,6 @@ class ModelDownloadService : Service() {
                                     content = "Ready to load and chat offline.",
                                     isSuccess = true
                                 )
-                                finishDownload(model.id)
                             }
                             DownloadStatus.FAILED -> {
                                 if (!cancelledModelIds.remove(model.id)) {
@@ -263,32 +263,28 @@ class ModelDownloadService : Service() {
                                         isSuccess = false
                                     )
                                 }
-                                finishDownload(model.id)
-                            }
-                            DownloadStatus.PAUSED -> {
-                                finishDownload(model.id)
                             }
                             else -> {}
                         }
                     }
             } finally {
                 // Ensure progress notification and active tracking are always cleaned up on cancellation
-                finishDownload(model.id)
+                if (activeDownloadJobs[model.id] === coroutineContext[Job]) finishDownload(model.id)
             }
         }
 
         activeDownloadJobs[model.id] = job
+        job.start()
     }
 
     private fun cancelModelDownload(modelId: String) {
+        val job = activeDownloadJobs[modelId] ?: return finishDownload(modelId)
         cancelledModelIds.add(modelId)
-        val job = activeDownloadJobs.remove(modelId)
-        job?.cancel()
+        job.cancel()
         downloadManager.updateProgress(
             modelId,
             DownloadProgress(modelId = modelId, status = DownloadStatus.PAUSED)
         )
-        finishDownload(modelId)
     }
 
     private fun finishDownload(completedModelId: String) {
